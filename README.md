@@ -19,7 +19,9 @@ Proof of concept: one Python script, no configuration beyond the target repo and
 | 5 | Reviewer | Opus | Reviews from a fresh context; up to 2 fix rounds with the Implementer |
 | 6 | Coordinator | Opus | Writes the PR; the script opens it (`Closes #n`). If not approved, as a **draft** |
 
-Each agent is a `claude -p` subprocess. Everything happens in a fresh clone inside a temporary directory that is removed at the end.
+Before any agent runs, a **preflight** checks everything that does not need AI, so a broken setup costs no tokens: `claude` is installed, the repo and its issues are readable, the clone works and the token can push (`git push --dry-run`, which writes nothing). Issue and PR write access cannot be tested without side effects, so make sure the token has them. Run only the preflight with `--check`.
+
+Each agent is a `claude -p` subprocess. Everything happens in a fresh clone inside a temporary directory that is removed after a successful run. If a shift fails, the directory is kept (path in the log) so the work can be recovered; `--keep` keeps it always.
 
 ### What you get in the PR
 
@@ -50,6 +52,7 @@ mkdir -p /opt/stacks/nightshift && cd /opt/stacks/nightshift
 # copy compose.yaml and .env.example here
 cp .env.example .env && chmod 600 .env   # fill in tokens and PUID/PGID
 docker compose pull                      # or: docker compose build
+docker compose run --rm nightshift owner/repo --check   # preflight only, no tokens spent
 docker compose run --rm nightshift owner/repo
 ```
 
@@ -74,11 +77,12 @@ The container mounts nothing from the host and runs as a non-root user (`user:` 
 #### GitHub token
 
 1. Open https://github.com/settings/personal-access-tokens/new (Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token).
-2. **Token name**: e.g. `nightshift-<repo>`. **Expiration**: as short as practical (e.g. 90 days). When the token expires the nightly run just fails and you only see it in the logs, so set a calendar reminder to renew it.
+2. **Token name**: e.g. `nightshift-<repo>`. **Expiration**: as short as practical (e.g. 90 days). When the token expires the nightly run stops at the preflight and you only see it in the logs, so set a calendar reminder to renew it.
 3. **Resource owner**: the user or organization that owns the target repo. Some organizations require approval for fine-grained tokens.
 4. **Repository access**: *Only select repositories* → the target repo only.
 5. **Repository permissions**: Contents *Read and write*, Pull requests *Read and write*, Issues *Read-only*. Metadata *Read-only* is added automatically. Only if tasks may edit `.github/workflows/`, also add Workflows *Read and write*. Nothing else.
 6. Generate the token, then copy the `github_pat_…` value into `GH_TOKEN=` in `.env`.
+7. Validate it: `docker compose run --rm nightshift owner/repo --check`. It verifies read and push access; pull request write access cannot be checked without side effects, so double-check it.
 
 This token can never approve its own PRs, but without protection on the base branch it could merge them. If you add the base-branch ruleset that requires an approving review, it cannot merge on its own either; see [PRs are never merged automatically](#prs-are-never-merged-automatically).
 
@@ -95,6 +99,7 @@ Keep `.env` at `chmod 600` and never commit it.
 Requires Python ≥ 3.11, `claude`, `gh` (authenticated) and `git`. **Only under an isolated user**: agents run with `--dangerously-skip-permissions`.
 
 ```bash
+python3 nightshift.py owner/repo --check  # preflight only
 python3 nightshift.py owner/repo          # --keep preserves the temporary directory, -v enables debug logging
 ```
 

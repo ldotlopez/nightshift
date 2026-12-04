@@ -112,6 +112,7 @@ class Messages:
     CLI_REPO = "GitHub owner/repo"
     CLI_KEEP = "keep the temporary directory"
     CLI_VERBOSE = "debug logging (e.g. the issue list)"
+    CLI_CHECK = "only run the preflight checks (no AI, no tokens spent)"
     START = "Start — {repo}"  # CI smoke test greps this exact text
     DONE = "Done."
     KEEPING = "Keeping {tmp}"
@@ -120,7 +121,15 @@ class Messages:
     AGENT_START = "→ {agent} ({model}){resume}"
     RESUME_TAG = " [resume]"
     AGENT_DONE = "← {agent}: {cost:.2f} USD"
-    CLONING = "Cloning {repo} (branch {base}) into {work}"
+    PREFLIGHT = "Preflight for {repo}"
+    PREFLIGHT_OK = "✓ {name}"
+    PREFLIGHT_FAILED = "✗ Preflight failed: {name}\n{stderr}"
+    PREFLIGHT_DONE = "Preflight OK, nothing else to do (--check)."
+    CHECK_CLAUDE = "claude CLI available"
+    CHECK_REPO = "repo readable"
+    CHECK_ISSUES = "issues readable"
+    CHECK_CLONE = "repo cloned"
+    CHECK_PUSH = "push access (git push --dry-run)"
     NO_ISSUES = "No open issues."
     ISSUES = "Issues:\n{issues}"
     TASK = "Task: {title} → {branch}"
@@ -205,15 +214,45 @@ def details(summary, text):
     return PRText.DETAILS.format(summary=summary, text=text)
 
 
-def run_shift(repo, work):
+def preflight(repo, work):
+    """Check every non-AI prerequisite before spending tokens. Returns the base branch.
+
+    Clones the repo into work. Aborts with a clear message on the first failure.
+    Issue and PR write access cannot be tested without side effects; push access can.
+    """
+
+    def check(name, cmd, cwd="/"):
+        try:
+            out = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+        except FileNotFoundError as e:  # missing binary: clear message, no traceback
+            sys.exit(Messages.PREFLIGHT_FAILED.format(name=name, stderr=e))
+        if out.returncode != 0:
+            sys.exit(Messages.PREFLIGHT_FAILED.format(name=name, stderr=out.stderr.strip()))
+        log.info(Messages.PREFLIGHT_OK.format(name=name))
+        return out.stdout
+
+    check(Messages.CHECK_CLAUDE, ["claude", "--version"])
+    repo_info = check(
+        Messages.CHECK_REPO, ["gh", "repo", "view", repo, "--json", "defaultBranchRef"]
+    )
+    base = json.loads(repo_info)["defaultBranchRef"]["name"]
+    check(Messages.CHECK_ISSUES, ["gh", "issue", "list", "-R", repo, "--limit", "1"])
+    check(Messages.CHECK_CLONE, ["gh", "repo", "clone", repo, work, "--", "--quiet"])
+    # --dry-run still asks GitHub for push access (receive-pack handshake) but writes nothing
+    push = ["git", "push", "--dry-run", "origin", "HEAD:refs/heads/nightshift/preflight"]
+    check(Messages.CHECK_PUSH, push, work)
+    return base
+
+
+def run_shift(repo, work, check_only=False):
     def git(*a):
         return run(["git", *a], work)
 
-    base = json.loads(run(["gh", "repo", "view", repo, "--json", "defaultBranchRef"], "/"))[
-        "defaultBranchRef"
-    ]["name"]
-    log.info(Messages.CLONING.format(repo=repo, base=base, work=work))
-    run(["gh", "repo", "clone", repo, work, "--", "--quiet"], "/")
+    log.info(Messages.PREFLIGHT.format(repo=repo))
+    base = preflight(repo, work)
+    if check_only:
+        log.info(Messages.PREFLIGHT_DONE)
+        return None
     base_sha = git("rev-parse", "HEAD").strip()
 
     # 1. Reader: open issues as compact JSON Lines
@@ -386,19 +425,23 @@ def main():
     ap.add_argument("repo", help=Messages.CLI_REPO)
     ap.add_argument("--keep", action="store_true", help=Messages.CLI_KEEP)
     ap.add_argument("-v", "--verbose", action="store_true", help=Messages.CLI_VERBOSE)
+    ap.add_argument("--check", action="store_true", help=Messages.CLI_CHECK)
     args = ap.parse_args()
     setup_logging(args.verbose)
 
     # mkdtemp + rmtree instead of TemporaryDirectory(delete=...), which needs Python 3.12
     tmp = tempfile.mkdtemp(prefix="nightshift-")
+    ok = False
     try:
         log.info(Messages.START.format(repo=args.repo))
-        url = run_shift(args.repo, f"{tmp}/repo")
+        url = run_shift(args.repo, f"{tmp}/repo", check_only=args.check)
+        ok = True
         log.info(Messages.DONE)
         if url:
             print(url, flush=True)  # the only stdout output
     finally:
-        if args.keep:
+        # On failure keep the work so it can be recovered (e.g. docker cp from a stopped container)
+        if args.keep or not ok:
             log.info(Messages.KEEPING.format(tmp=tmp))
         else:
             shutil.rmtree(tmp, ignore_errors=True)
