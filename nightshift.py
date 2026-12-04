@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Night Shift: overnight multi-agent run over the open issues of a GitHub repo.
 
 Reader -> Coordinator -> Architect -> Implementer <-> Reviewer (max. 2 fix rounds) -> PR

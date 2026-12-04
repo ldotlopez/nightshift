@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/ldotlopez/nightshift/actions/workflows/ci.yml/badge.svg)](https://github.com/ldotlopez/nightshift/actions/workflows/ci.yml)
 [![Release](https://github.com/ldotlopez/nightshift/actions/workflows/release.yml/badge.svg)](https://github.com/ldotlopez/nightshift/actions/workflows/release.yml)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 An overnight multi-agent shift with Claude Code: every night it picks an open issue from a GitHub repo, implements it, reviews it and opens a pull request for you to review in the morning.
 
@@ -86,3 +87,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ```bash
 git tag v0.1.0 && git push origin v0.1.0
 ```
+
+## License
+
+[GPL-3.0-or-later](LICENSE)

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Container entrypoint. Works with any non-root UID/GID (`user:` in compose).
 set -eu
 
