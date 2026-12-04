@@ -1,26 +1,27 @@
 # Night Shift
 
-Prueba de concepto de un turno nocturno multiagente con Claude Code sobre las issues de un repo de GitHub.
+Proof of concept of an overnight multi-agent shift with Claude Code over the open issues of a GitHub repo.
 
-## Estructura
+## Layout
 
-- `nightshift.py` — orquestador. Un subproceso `claude -p` por agente (Lector, Coordinador, Arquitecto, Implementador, Revisor). Solo stdlib.
-- `entrypoint.sh` — arranque del contenedor: rechaza root, crea un HOME escribible si el UID no existe, configura `gh` como credential helper de git.
-- `Dockerfile`, `compose.yaml`, `.env.example` — ejecución en contenedor efímero (`docker compose run --rm`).
+- `nightshift.py` — orchestrator. One `claude -p` subprocess per agent (Reader, Coordinator, Architect, Implementer, Reviewer). Stdlib only.
+- `entrypoint.sh` — container entrypoint: refuses root, creates a writable HOME if the UID has none, sets `gh` as git credential helper.
+- `Dockerfile`, `compose.yaml`, `.env.example` — ephemeral container run (`docker compose run --rm`).
 
-## Decisiones
+## Decisions
 
-- Enfoque deliberadamente simple: un único proyecto por ejecución, sin archivo de configuración; el repo es el único argumento.
-- Máximo 2 rondas de corrección Revisor ↔ Implementador. Si no se aprueba, la PR se abre como borrador.
-- El Revisor devuelve `comentarios` anclados a líneas del diff; los del último turno se publican como revisión COMMENT (fallback: comentario general si la API da 422). También se pasan al Implementador en cada corrección.
-- El Implementador y el Coordinador conservan sesión con `--resume`; el Revisor siempre empieza de cero.
-- Las PRs nunca se fusionan: reglas comunes (`RULES`) por `--append-system-prompt`, la PR la crea el script, y se verifica al final que sigue abierta sin auto-merge y que la rama base no cambió.
-- Nunca corre como root (Claude Code rechaza `--dangerously-skip-permissions` como root).
+- Deliberately simple: one project per run, no config file; the repo is the only argument.
+- Docs, comments and logs are in English. Agent prompts and PR text are in Spanish on purpose (the human reviewer's language), and so are the JSON keys the agents return (`aprobado`, `informe`, `comentarios`, `titulo`, `cuerpo`).
+- At most 2 Reviewer → Implementer fix rounds. If still not approved, the PR is opened as a draft.
+- The Reviewer returns `comentarios` anchored to diff lines; the last round's are posted as a COMMENT review (fallback: plain comment if the API returns 422). They are also passed to the Implementer on each fix round.
+- The Implementer and the Coordinator keep their session with `--resume`; the Reviewer always starts fresh.
+- PRs are never merged: shared `RULES` via `--append-system-prompt`, the PR is created by the script, and at the end it verifies the PR is open with auto-merge off and the base branch is unchanged.
+- Never runs as root (Claude Code rejects `--dangerously-skip-permissions` as root). The image reuses the base image's `node` user (UID 1000), renamed to `claudio`.
 - Python ≥ 3.12 (`TemporaryDirectory(delete=...)`).
 
-## Comprobaciones
+## Checks
 
-No hay tests. Lo mismo que ejecuta CI:
+There are no tests. Same as CI:
 
 ```bash
 python3 -m py_compile nightshift.py
@@ -29,6 +30,7 @@ cp .env.example .env && docker compose config --quiet
 docker build -t nightshift:dev .
 ```
 
-## Releases
+## Workflow
 
-Empujar un tag `v*` publica la imagen en `ghcr.io/ldotlopez/nightshift` (versión y `latest`) y crea la release de GitHub.
+- Work on a branch, open a PR against `main`; CI (`test` job) must pass. Use Conventional Commits.
+- Releases: pushing a `v*` tag publishes the image to `ghcr.io/ldotlopez/nightshift` (version and `latest`) and creates the GitHub release.

@@ -1,19 +1,19 @@
 #!/bin/sh
-# Arranque del contenedor. Funciona con cualquier UID/GID (`user:` en compose).
+# Container entrypoint. Works with any non-root UID/GID (`user:` in compose).
 set -eu
 
 if [ "$(id -u)" = 0 ]; then
-    echo "✗ No se ejecuta como root (Claude Code lo rechaza con --dangerously-skip-permissions)" >&2
+    echo "✗ Refusing to run as root (Claude Code rejects --dangerously-skip-permissions as root)" >&2
     exit 1
 fi
 
-# Con un UID sin entrada en /etc/passwd, HOME suele ser "/" y no es escribible.
-# Claude Code (~/.claude) y gh/git (~/.config, ~/.gitconfig) necesitan un HOME propio.
+# A UID with no /etc/passwd entry usually gets HOME=/, which is not writable.
+# Claude Code (~/.claude) and gh/git (~/.config, ~/.gitconfig) need a writable HOME.
 if [ ! -w "${HOME:-/nonexistent}" ]; then
     HOME="$(mktemp -d /tmp/home-XXXXXX)"
     export HOME
 fi
-echo "Usuario $(id -u):$(id -g), HOME=$HOME"
+echo "User $(id -u):$(id -g), HOME=$HOME"
 
 gh auth setup-git
 exec python3 /app/nightshift.py "$@"

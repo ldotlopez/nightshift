@@ -3,77 +3,85 @@
 [![CI](https://github.com/ldotlopez/nightshift/actions/workflows/ci.yml/badge.svg)](https://github.com/ldotlopez/nightshift/actions/workflows/ci.yml)
 [![Release](https://github.com/ldotlopez/nightshift/actions/workflows/release.yml/badge.svg)](https://github.com/ldotlopez/nightshift/actions/workflows/release.yml)
 
-Turno de noche multiagente con Claude Code: cada noche toma una issue abierta de un repo de GitHub, la implementa, la revisa y abre una PR.
+An overnight multi-agent shift with Claude Code: every night it picks an open issue from a GitHub repo, implements it, reviews it and opens a pull request for you to review in the morning.
 
-Prueba de concepto: un solo script en Python, sin configuración más allá del repo y los tokens.
+Proof of concept: one Python script, no configuration beyond the target repo and two tokens.
 
-## Flujo
+## How it works
 
-| Paso | Agente | Modelo | Qué hace |
+| Step | Agent | Model | What it does |
 |---|---|---|---|
-| 1 | Lector | Haiku | Lista las issues abiertas en JSON Lines compacto |
-| 2 | Coordinador | Opus | Elige la tarea (agrupa issues dependientes) |
-| 3 | Arquitecto | Opus | Escribe un plan de implementación concreto |
-| 4 | Implementador | Sonnet | Implementa y hace commit; conserva la sesión (`--resume`) |
-| 5 | Revisor | Opus | Revisa desde cero; hasta 2 rondas de corrección con el Implementador |
-| 6 | Coordinador | Opus | Redacta la PR y el script la abre (`Closes #n`). Si no se aprobó, como **borrador** |
+| 1 | Reader | Haiku | Lists open issues as compact JSON Lines |
+| 2 | Coordinator | Opus | Picks tonight's task (groups dependent issues) |
+| 3 | Architect | Opus | Writes a concrete implementation plan |
+| 4 | Implementer | Sonnet | Implements and commits; keeps its session (`--resume`) |
+| 5 | Reviewer | Opus | Reviews from a fresh context; up to 2 fix rounds with the Implementer |
+| 6 | Coordinator | Opus | Writes the PR; the script opens it (`Closes #n`). If not approved, as a **draft** |
 
-### Qué encontrarás en la PR por la mañana
+Each agent is a `claude -p` subprocess. Everything happens in a fresh clone inside a temporary directory that is removed at the end.
 
-- Descripción del Coordinador: qué cambia y por qué, decisiones, riesgos y qué revisar o probar a mano.
-- Historial plegable de todas las rondas del Revisor y el plan del Arquitecto.
-- Los comentarios del último Revisor anclados a las líneas de código (revisión de tipo *comment*). Si GitHub rechaza alguna línea, van como comentario general.
-- Coste por agente.
-- Si el Revisor no aprobó tras 2 rondas, la PR se abre como **borrador** con un aviso arriba.
+### What you get in the PR
 
-**Las PRs nunca se fusionan solas**: la revisión final y el merge son tuyos. Para garantizarlo:
+- The Coordinator's description: what changed and why, decisions, risks and open questions, what to check or test by hand.
+- Collapsible history of every Reviewer round and the Architect's plan.
+- The last Reviewer's notes as inline comments on the affected lines (a *comment* review). If GitHub rejects a line, they are posted as a plain comment.
+- Cost per agent.
+- If the Reviewer did not approve after 2 fix rounds, the PR is opened as a **draft** with a warning on top.
 
-- Todos los agentes reciben por `--append-system-prompt` la prohibición de fusionar, activar auto-merge, aprobar PRs o empujar a la rama base.
-- La PR la crea el script con `gh pr create`, no un agente.
-- Al final el script comprueba que la PR sigue abierta y sin auto-merge (si lo encuentra activado, lo desactiva), y que la rama base no ha cambiado durante el turno. Si algo falla, termina con error.
+### PRs are never merged automatically
 
-Para un bloqueo duro, añade en el repo objetivo un ruleset en la rama base que exija una revisión aprobada: el token no puede aprobar sus propias PRs.
+Final review and merge are yours. To enforce it:
 
-Cada agente es un subproceso `claude -p`. Todo ocurre en un clon nuevo dentro de un directorio temporal que se borra al terminar.
+- Every agent gets, via `--append-system-prompt`, a rule forbidding merging, enabling auto-merge, approving PRs or pushing to the base branch.
+- The PR is created by the script with `gh pr create`, not by an agent.
+- At the end the script checks that the PR is still open with auto-merge off (it disables it if found on) and that the base branch did not change during the shift. Otherwise it exits with an error.
 
-## Uso con Docker (recomendado)
+For a hard block, add a ruleset on the target repo's base branch requiring an approving review: the token cannot approve its own PRs.
+
+### Writing issues for Night Shift
+
+The Reader passes the Coordinator a compact list (number, title, labels, dependencies, short summary). Issues work best when they are small, self-contained and say what "done" means. Declare dependencies in the body (`Depends on #12`) so related issues get grouped.
+
+## Running with Docker (recommended)
 
 ```bash
 mkdir -p /opt/stacks/nightshift && cd /opt/stacks/nightshift
-# copiar compose.yaml y .env.example
-cp .env.example .env && chmod 600 .env   # rellenar tokens y PUID/PGID
-docker compose pull                      # o: docker compose build
+# copy compose.yaml and .env.example here
+cp .env.example .env && chmod 600 .env   # fill in tokens and PUID/PGID
+docker compose pull                      # or: docker compose build
 docker compose run --rm nightshift owner/repo
 ```
 
-Cron en el host:
+Host crontab:
 
 ```cron
 0 2 * * * cd /opt/stacks/nightshift && docker compose run --rm nightshift owner/repo >> /var/log/nightshift.log 2>&1
 ```
 
-El contenedor no monta nada del host, corre sin root (`user:` configurable con `PUID`/`PGID`), sin capacidades y con límites de memoria, CPU y procesos.
+The container mounts nothing from the host and runs as a non-root user (`user:` set from `PUID`/`PGID`), with all capabilities dropped, `no-new-privileges` and memory/CPU/PID limits.
 
-### Variables (`.env`)
+### Environment (`.env`)
 
-| Variable | Descripción |
+| Variable | Description |
 |---|---|
-| `CLAUDE_CODE_OAUTH_TOKEN` | Token de `claude setup-token` (o `ANTHROPIC_API_KEY`) |
-| `GH_TOKEN` | Fine-grained token limitado al repo: Contents, Issues y Pull requests (read/write) |
-| `PUID` / `PGID` | UID/GID con el que corre el contenedor (nunca 0). Por defecto `1000` |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Token from `claude setup-token` (or set `ANTHROPIC_API_KEY`) |
+| `GH_TOKEN` | Fine-grained token scoped to the target repo: Contents, Issues and Pull requests (read/write) |
+| `PUID` / `PGID` | UID/GID the container runs as (never 0). Default `1000` |
 
-## Uso sin Docker
+## Running without Docker
 
-Requiere Python ≥ 3.12, `claude`, `gh` (autenticado) y `git`. **Solo con un usuario aislado**: los agentes corren con `--dangerously-skip-permissions`.
+Requires Python ≥ 3.12, `claude`, `gh` (authenticated) and `git`. **Only under an isolated user**: agents run with `--dangerously-skip-permissions`.
 
 ```bash
-python3 nightshift.py owner/repo          # --keep conserva el directorio temporal
+python3 nightshift.py owner/repo          # --keep preserves the temporary directory
 ```
 
-## Publicación
+## Development
 
-- `ci.yml`: en cada PR y push a `main` comprueba sintaxis, valida el compose, construye la imagen y hace un smoke test.
-- `release.yml`: al empujar un tag `v*` publica `ghcr.io/ldotlopez/nightshift:<versión>` y `:latest`, y crea la release.
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+- `ci.yml`: on every PR and push to `main` checks syntax, validates the compose file, builds the image and smoke-tests it.
+- `release.yml`: pushing a `v*` tag publishes `ghcr.io/ldotlopez/nightshift:<version>` and `:latest`, then creates the GitHub release.
 
 ```bash
 git tag v0.1.0 && git push origin v0.1.0
