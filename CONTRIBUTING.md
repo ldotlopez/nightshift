@@ -2,7 +2,7 @@
 
 ## Issues
 
-- **Bug**: use the *Bug report* template. Include the command you ran and the relevant log lines (`[YYYY-MM-DD HH:MM:SS] …`).
+- **Bug**: use the *Bug report* template. Include the command you ran and the relevant log lines (`[YYYY-MM-DD HH:MM:SS] …`; run with `-v` for debug logs).
 - **Feature**: use the *Feature request* template and describe what "done" looks like.
 - Declare dependencies between issues in the body (`Depends on #12`). Night Shift's Reader uses them to group related work.
 

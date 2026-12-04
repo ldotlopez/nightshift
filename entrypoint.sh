@@ -14,7 +14,7 @@ if [ ! -w "${HOME:-/nonexistent}" ]; then
     HOME="$(mktemp -d /tmp/home-XXXXXX)"
     export HOME
 fi
-echo "User $(id -u):$(id -g), HOME=$HOME"
+echo "User $(id -u):$(id -g), HOME=$HOME" >&2
 
-gh auth setup-git
+gh auth setup-git >&2
 exec python3 /app/nightshift.py "$@"

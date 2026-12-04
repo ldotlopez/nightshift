@@ -4,8 +4,9 @@
 
 Reader -> Coordinator -> Architect -> Implementer <-> Reviewer (max. 2 fix rounds) -> PR
 
-Usage:  nightshift.py owner/repo [--keep]
-Cron:   0 2 * * *  /usr/bin/python3 /path/nightshift.py owner/repo >> ~/nightshift.log 2>&1
+Usage:  nightshift.py owner/repo [--keep] [-v]
+Cron:   0 2 * * *  /usr/bin/python3 /path/nightshift.py owner/repo 2>&1 | logger -t nightshift
+Logs go to stderr; stdout only gets the PR URL (nothing if no PR was opened).
 Needs:  `claude`, `gh` (authenticated) and `git` in PATH.
 
 Works on a fresh clone inside a temporary directory that is removed at the end.
@@ -15,12 +16,12 @@ Agent prompts and PR text are intentionally in Spanish (the reviewer's language)
 """
 import argparse
 import json
+import logging
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
-from datetime import datetime
 
 MAX_ROUNDS = 2  # Reviewer -> Implementer fix rounds
 MODELS = {"reader": "haiku", "coordinator": "opus", "architect": "opus",
@@ -93,6 +94,7 @@ class Messages:
     CLI_DESCRIPTION = "Night Shift: overnight multi-agent run over GitHub issues"
     CLI_REPO = "GitHub owner/repo"
     CLI_KEEP = "keep the temporary directory"
+    CLI_VERBOSE = "debug logging (e.g. the issue list)"
     START = "Start — {repo}"  # CI smoke test greps this exact text
     DONE = "Done."
     KEEPING = "Keeping {tmp}"
@@ -120,11 +122,20 @@ class Messages:
     BASE_UNTOUCHED = "Branch {base} untouched ({sha})."
 
 
-COSTS = {}  # accumulated cost per agent (USD)
+LOG_FORMAT = "[%(asctime)s] %(message)s"
+LOG_DATEFMT = "%Y-%m-%d %H:%M:%S"
+COSTS = {}    # accumulated cost per agent (USD)
 
 
-def log(msg):
-    print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}", flush=True)
+log = logging.getLogger("nightshift")
+
+
+def setup_logging(verbose):
+    """Log to stderr; stdout is reserved for the PR URL."""
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(logging.Formatter(LOG_FORMAT, LOG_DATEFMT))
+    log.addHandler(handler)
+    log.setLevel(logging.DEBUG if verbose else logging.INFO)
 
 
 def run(cmd, cwd):
@@ -142,12 +153,12 @@ def claude(workdir, agent, prompt, resume=None):
            "--append-system-prompt", Prompts.RULES]
     if resume:
         cmd += ["--resume", resume]
-    log(Messages.AGENT_START.format(agent=agent, model=MODELS[agent],
+    log.info(Messages.AGENT_START.format(agent=agent, model=MODELS[agent],
                                     resume=Messages.RESUME_TAG if resume else ""))
     data = json.loads(run(cmd, workdir))
     cost = data.get("total_cost_usd", 0)
     COSTS[agent] = COSTS.get(agent, 0) + cost
-    log(Messages.AGENT_DONE.format(agent=agent, cost=cost))
+    log.info(Messages.AGENT_DONE.format(agent=agent, cost=cost))
     return data["result"], data["session_id"]
 
 
@@ -168,16 +179,16 @@ def run_shift(repo, work):
     git = lambda *a: run(["git", *a], work)
     base = json.loads(run(["gh", "repo", "view", repo, "--json", "defaultBranchRef"], "/")
                       )["defaultBranchRef"]["name"]
-    log(Messages.CLONING.format(repo=repo, base=base, work=work))
+    log.info(Messages.CLONING.format(repo=repo, base=base, work=work))
     run(["gh", "repo", "clone", repo, work, "--", "--quiet"], "/")
     base_sha = git("rev-parse", "HEAD").strip()
 
     # 1. Reader: open issues as compact JSON Lines
     issues, _ = claude(work, "reader", Prompts.READER.format(repo=repo))
     if not issues.strip():
-        log(Messages.NO_ISSUES)
-        return
-    log(Messages.ISSUES.format(issues=issues))
+        log.info(Messages.NO_ISSUES)
+        return None
+    log.debug(Messages.ISSUES.format(issues=issues))
 
     # 2. Coordinator: pick tonight's task
     choice, coord_sid = claude(work, "coordinator",
@@ -185,7 +196,7 @@ def run_shift(repo, work):
     task = extract_json(choice)
     task_json = json.dumps(task, ensure_ascii=False)
     branch = f"nightshift/issue-{'-'.join(map(str, task['issues']))}"
-    log(Messages.TASK.format(title=task["titulo"], branch=branch))
+    log.info(Messages.TASK.format(title=task["titulo"], branch=branch))
     git("checkout", "-b", branch)
 
     # 3. Architect: concrete plan
@@ -202,7 +213,7 @@ def run_shift(repo, work):
         review = extract_json(text)
         review.setdefault("comentarios", [])
         history.append((rnd, review["aprobado"], review["informe"]))
-        log(Messages.REVIEW.format(
+        log.info(Messages.REVIEW.format(
             rnd=rnd, verdict=Messages.APPROVED if review["aprobado"] else Messages.REJECTED,
             n=len(review["comentarios"])))
         if review["aprobado"] or rnd == MAX_ROUNDS:
@@ -240,7 +251,7 @@ def run_shift(repo, work):
     cmd = ["gh", "pr", "create", "-R", repo, "--base", base, "--head", branch,
            "--title", pr["titulo"], "--body", body]
     url = run(cmd + ([] if approved else ["--draft"]), work).strip()
-    log(Messages.PR_OPENED.format(draft="" if approved else Messages.DRAFT_TAG, url=url))
+    log.info(Messages.PR_OPENED.format(draft="" if approved else Messages.DRAFT_TAG, url=url))
     if review["comentarios"]:
         post_review(repo, url, git("rev-parse", "HEAD").strip(), review)
     check_pr_open(repo, url)
@@ -249,7 +260,8 @@ def run_shift(repo, work):
     remote_sha = git("ls-remote", "origin", f"refs/heads/{base}").split()[0]
     if remote_sha != base_sha:
         sys.exit(Messages.BASE_CHANGED.format(base=base, old=base_sha[:8], new=remote_sha[:8]))
-    log(Messages.BASE_UNTOUCHED.format(base=base, sha=base_sha[:8]))
+    log.info(Messages.BASE_UNTOUCHED.format(base=base, sha=base_sha[:8]))
+    return url
 
 
 def post_review(repo, url, head_sha, review):
@@ -265,8 +277,8 @@ def post_review(repo, url, head_sha, review):
     out = subprocess.run(["gh", "api", f"repos/{repo}/pulls/{number}/reviews", "--input", "-"],
                          input=json.dumps(payload), capture_output=True, text=True)
     if out.returncode == 0:
-        return log(Messages.REVIEW_POSTED.format(n=len(comments)))
-    log(Messages.REVIEW_FALLBACK.format(error=out.stderr.strip()[:200]))
+        return log.info(Messages.REVIEW_POSTED.format(n=len(comments)))
+    log.warning(Messages.REVIEW_FALLBACK.format(error=out.stderr.strip()[:200]))
     notes = "\n".join(PRText.REVIEW_NOTE.format(path=c["path"], line=c["line"], body=c["body"])
                       for c in comments)
     run(["gh", "pr", "comment", url, "-R", repo, "--body",
@@ -281,25 +293,29 @@ def check_pr_open(repo, url):
         sys.exit(Messages.PR_NOT_OPEN.format(url=url, state=info["state"]))
     if info["autoMergeRequest"]:
         run(["gh", "pr", "merge", url, "-R", repo, "--disable-auto"], "/")
-        log(Messages.AUTOMERGE_DISABLED)
-    log(Messages.PR_WAITING)
+        log.warning(Messages.AUTOMERGE_DISABLED)
+    log.info(Messages.PR_WAITING)
 
 
 def main():
     ap = argparse.ArgumentParser(description=Messages.CLI_DESCRIPTION)
     ap.add_argument("repo", help=Messages.CLI_REPO)
     ap.add_argument("--keep", action="store_true", help=Messages.CLI_KEEP)
+    ap.add_argument("-v", "--verbose", action="store_true", help=Messages.CLI_VERBOSE)
     args = ap.parse_args()
+    setup_logging(args.verbose)
 
     # mkdtemp + rmtree instead of TemporaryDirectory(delete=...), which needs Python 3.12
     tmp = tempfile.mkdtemp(prefix="nightshift-")
     try:
-        log(Messages.START.format(repo=args.repo))
-        run_shift(args.repo, f"{tmp}/repo")
-        log(Messages.DONE)
+        log.info(Messages.START.format(repo=args.repo))
+        url = run_shift(args.repo, f"{tmp}/repo")
+        log.info(Messages.DONE)
+        if url:
+            print(url, flush=True)  # the only stdout output
     finally:
         if args.keep:
-            log(Messages.KEEPING.format(tmp=tmp))
+            log.info(Messages.KEEPING.format(tmp=tmp))
         else:
             shutil.rmtree(tmp, ignore_errors=True)
 
