@@ -1,9 +1,9 @@
 # Ejecución puntual (no es un servicio permanente):
-#   docker compose run --rm night-shift owner/repo
+#   docker compose run --rm nightshift owner/repo
 services:
-  night-shift:
+  nightshift:
     # Imagen publicada en GHCR; `docker compose build` la construye en local si lo prefieres
-    image: ghcr.io/ldotlopez/night-shift:latest
+    image: ghcr.io/ldotlopez/nightshift:latest
     build: .
     # Cualquier UID/GID no root; por defecto 1000:1000. Ej.: PUID=1001 en .env
     user: "${PUID:-1000}:${PGID:-1000}"

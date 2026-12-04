@@ -3,8 +3,8 @@
 
 Lector -> Coordinador -> Arquitecto -> Implementador <-> Revisor (máx. 2 rondas) -> Coordinador (PR)
 
-Uso:   night_shift.py owner/repo
-Cron:  0 2 * * *  /usr/bin/python3 /ruta/night_shift.py owner/repo >> ~/night-shift.log 2>&1
+Uso:   nightshift.py owner/repo
+Cron:  0 2 * * *  /usr/bin/python3 /ruta/nightshift.py owner/repo >> ~/nightshift.log 2>&1
 Requisitos: `claude`, `gh` y `git` en el PATH, `gh` autenticado.
 Trabaja en un clon nuevo dentro de un directorio temporal que se borra al terminar.
 """
@@ -89,7 +89,7 @@ Elige UNA tarea para esta noche (puede agrupar varias issues si dependen entre s
 Responde con JSON: {{"issues":[números],"titulo":"...","objetivo":"descripción clara"}}""")
     task = extract_json(choice)
     task_json = json.dumps(task, ensure_ascii=False)
-    branch = f"night-shift/issue-{'-'.join(map(str, task['issues']))}"
+    branch = f"nightshift/issue-{'-'.join(map(str, task['issues']))}"
     log(f"Tarea: {task['titulo']} → {branch}")
     git("checkout", "-b", branch)
 
@@ -211,7 +211,7 @@ def main():
     ap.add_argument("--keep", action="store_true", help="no borrar el directorio temporal")
     args = ap.parse_args()
 
-    with tempfile.TemporaryDirectory(prefix="night-shift-", delete=not args.keep) as tmp:
+    with tempfile.TemporaryDirectory(prefix="nightshift-", delete=not args.keep) as tmp:
         log(f"Inicio — {args.repo}")
         run_shift(args.repo, f"{tmp}/repo")
         log("Fin.")

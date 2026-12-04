@@ -4,7 +4,7 @@ Prueba de concepto de un turno nocturno multiagente con Claude Code sobre las is
 
 ## Estructura
 
-- `night_shift.py` — orquestador. Un subproceso `claude -p` por agente (Lector, Coordinador, Arquitecto, Implementador, Revisor). Solo stdlib.
+- `nightshift.py` — orquestador. Un subproceso `claude -p` por agente (Lector, Coordinador, Arquitecto, Implementador, Revisor). Solo stdlib.
 - `entrypoint.sh` — arranque del contenedor: rechaza root, crea un HOME escribible si el UID no existe, configura `gh` como credential helper de git.
 - `Dockerfile`, `compose.yaml`, `.env.example` — ejecución en contenedor efímero (`docker compose run --rm`).
 
@@ -23,12 +23,12 @@ Prueba de concepto de un turno nocturno multiagente con Claude Code sobre las is
 No hay tests. Lo mismo que ejecuta CI:
 
 ```bash
-python3 -m py_compile night_shift.py
+python3 -m py_compile nightshift.py
 sh -n entrypoint.sh
 cp .env.example .env && docker compose config --quiet
-docker build -t night-shift:dev .
+docker build -t nightshift:dev .
 ```
 
 ## Releases
 
-Empujar un tag `v*` publica la imagen en `ghcr.io/ldotlopez/night-shift` (versión y `latest`) y crea la release de GitHub.
+Empujar un tag `v*` publica la imagen en `ghcr.io/ldotlopez/nightshift` (versión y `latest`) y crea la release de GitHub.

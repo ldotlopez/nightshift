@@ -1,7 +1,7 @@
 # Night Shift
 
-[![CI](https://github.com/ldotlopez/night-shift/actions/workflows/ci.yml/badge.svg)](https://github.com/ldotlopez/night-shift/actions/workflows/ci.yml)
-[![Release](https://github.com/ldotlopez/night-shift/actions/workflows/release.yml/badge.svg)](https://github.com/ldotlopez/night-shift/actions/workflows/release.yml)
+[![CI](https://github.com/ldotlopez/nightshift/actions/workflows/ci.yml/badge.svg)](https://github.com/ldotlopez/nightshift/actions/workflows/ci.yml)
+[![Release](https://github.com/ldotlopez/nightshift/actions/workflows/release.yml/badge.svg)](https://github.com/ldotlopez/nightshift/actions/workflows/release.yml)
 
 Turno de noche multiagente con Claude Code: cada noche toma una issue abierta de un repo de GitHub, la implementa, la revisa y abre una PR.
 
@@ -39,17 +39,17 @@ Cada agente es un subproceso `claude -p`. Todo ocurre en un clon nuevo dentro de
 ## Uso con Docker (recomendado)
 
 ```bash
-mkdir -p /opt/stacks/night-shift && cd /opt/stacks/night-shift
+mkdir -p /opt/stacks/nightshift && cd /opt/stacks/nightshift
 # copiar compose.yaml y .env.example
 cp .env.example .env && chmod 600 .env   # rellenar tokens y PUID/PGID
 docker compose pull                      # o: docker compose build
-docker compose run --rm night-shift owner/repo
+docker compose run --rm nightshift owner/repo
 ```
 
 Cron en el host:
 
 ```cron
-0 2 * * * cd /opt/stacks/night-shift && docker compose run --rm night-shift owner/repo >> /var/log/night-shift.log 2>&1
+0 2 * * * cd /opt/stacks/nightshift && docker compose run --rm nightshift owner/repo >> /var/log/nightshift.log 2>&1
 ```
 
 El contenedor no monta nada del host, corre sin root (`user:` configurable con `PUID`/`PGID`), sin capacidades y con límites de memoria, CPU y procesos.
@@ -67,13 +67,13 @@ El contenedor no monta nada del host, corre sin root (`user:` configurable con `
 Requiere Python ≥ 3.12, `claude`, `gh` (autenticado) y `git`. **Solo con un usuario aislado**: los agentes corren con `--dangerously-skip-permissions`.
 
 ```bash
-python3 night_shift.py owner/repo          # --keep conserva el directorio temporal
+python3 nightshift.py owner/repo          # --keep conserva el directorio temporal
 ```
 
 ## Publicación
 
 - `ci.yml`: en cada PR y push a `main` comprueba sintaxis, valida el compose, construye la imagen y hace un smoke test.
-- `release.yml`: al empujar un tag `v*` publica `ghcr.io/ldotlopez/night-shift:<versión>` y `:latest`, y crea la release.
+- `release.yml`: al empujar un tag `v*` publica `ghcr.io/ldotlopez/nightshift:<versión>` y `:latest`, y crea la release.
 
 ```bash
 git tag v0.1.0 && git push origin v0.1.0

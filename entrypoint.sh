@@ -16,4 +16,4 @@ fi
 echo "Usuario $(id -u):$(id -g), HOME=$HOME"
 
 gh auth setup-git
-exec python3 /app/night_shift.py "$@"
+exec python3 /app/nightshift.py "$@"

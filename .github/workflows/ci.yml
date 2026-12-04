@@ -17,7 +17,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Check Python syntax
-        run: python3 -m py_compile night_shift.py
+        run: python3 -m py_compile nightshift.py
 
       - name: Check shell syntax
         run: sh -n entrypoint.sh
@@ -36,15 +36,15 @@ jobs:
           platforms: linux/amd64
           push: false
           load: true
-          tags: night-shift:ci
+          tags: nightshift:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Smoke test image
         run: |
-          docker run --rm --entrypoint sh night-shift:ci -c \
-            'id && claude --version && gh --version | head -1 && git --version && python3 /app/night_shift.py --help'
+          docker run --rm --entrypoint sh nightshift:ci -c \
+            'id && claude --version && gh --version | head -1 && git --version && python3 /app/nightshift.py --help'
           # Must refuse to run as root
-          if docker run --rm --user 0 night-shift:ci owner/repo; then
+          if docker run --rm --user 0 nightshift:ci owner/repo; then
             echo "::error::Container ran as root"; exit 1
           fi
