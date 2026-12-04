@@ -71,7 +71,7 @@ The container mounts nothing from the host and runs as a non-root user (`user:` 
 | Variable | Description |
 |---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | Token from `claude setup-token` (or set `ANTHROPIC_API_KEY`) |
-| `GH_TOKEN` | Fine-grained token scoped to the target repo: Contents, Issues and Pull requests (read/write) |
+| `GH_TOKEN` | Fine-grained token scoped to the target repo: Contents and Pull requests *Read and write*, Issues *Read-only* (add Workflows *Read and write* only if tasks may edit `.github/workflows/`) |
 | `PUID` / `PGID` | UID/GID the container runs as (never 0). Default `1000` |
 
 ## Running without Docker
