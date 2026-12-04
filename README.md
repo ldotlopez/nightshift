@@ -67,9 +67,28 @@ The container mounts nothing from the host and runs as a non-root user (`user:` 
 
 | Variable | Description |
 |---|---|
-| `CLAUDE_CODE_OAUTH_TOKEN` | Token from `claude setup-token` (or set `ANTHROPIC_API_KEY`) |
-| `GH_TOKEN` | Fine-grained token scoped to the target repo: Contents, Issues and Pull requests (read/write) |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Subscription token printed by `claude setup-token` (or set `ANTHROPIC_API_KEY` instead). See [Claude token](#claude-token). |
+| `GH_TOKEN` | Fine-grained token scoped to the target repo: Contents and Pull requests *Read and write*, Issues *Read-only*. See [GitHub token](#github-token). |
 | `PUID` / `PGID` | UID/GID the container runs as (never 0). Default `1000` |
+
+#### GitHub token
+
+1. Open https://github.com/settings/personal-access-tokens/new (Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token).
+2. **Token name**: e.g. `nightshift-<repo>`. **Expiration**: as short as practical (e.g. 90 days). When the token expires the nightly run just fails and you only see it in the logs, so set a calendar reminder to renew it.
+3. **Resource owner**: the user or organization that owns the target repo. Some organizations require approval for fine-grained tokens.
+4. **Repository access**: *Only select repositories* → the target repo only.
+5. **Repository permissions**: Contents *Read and write*, Pull requests *Read and write*, Issues *Read-only*. Metadata *Read-only* is added automatically. Only if tasks may edit `.github/workflows/`, also add Workflows *Read and write*. Nothing else.
+6. Generate the token, then copy the `github_pat_…` value into `GH_TOKEN=` in `.env`.
+
+This token can never approve its own PRs, but without protection on the base branch it could merge them. If you add the base-branch ruleset that requires an approving review, it cannot merge on its own either; see [PRs are never merged automatically](#prs-are-never-merged-automatically).
+
+#### Claude token
+
+1. On a machine where Claude Code is installed and you can log in with a Claude subscription (Pro/Max), run `claude setup-token`.
+2. Follow the browser login, then copy the printed token into `CLAUDE_CODE_OAUTH_TOKEN=`.
+3. Alternative: leave it empty and set `ANTHROPIC_API_KEY` with a key from https://console.anthropic.com/settings/keys. That usage is billed per API use.
+
+Keep `.env` at `chmod 600` and never commit it.
 
 ## Running without Docker
 
