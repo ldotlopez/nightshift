@@ -1,0 +1,7 @@
+target-version = "py311"
+line-length = 100
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+# Line length is the formatter's job; long lines left are prompt text inside string literals
+ignore = ["E501"]

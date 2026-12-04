@@ -2,13 +2,16 @@ name: Release
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
 
 permissions:
   contents: read
 
 jobs:
-  # Build and push ghcr.io/<owner>/<repo>:<tag without v> and :latest
+  # Build and push ghcr.io/<owner>/<repo>:
+  #   v* tag       -> :<tag without v> and :latest
+  #   push to main -> :sha-<short sha> and :edge (tip of main)
   docker:
     name: Publish image to GHCR
     runs-on: ubuntu-latest
@@ -22,11 +25,17 @@ jobs:
       - name: Check out
         uses: actions/checkout@v7
 
-      - name: Compute image name and tag
-        id: image
-        run: |
-          echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-          echo "tag=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - name: Compute image tags and labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
+          tags: |
+            type=match,pattern=^v(.*)$,group=1,enable=${{ github.ref_type == 'tag' }}
+            type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
+            type=sha,enable=${{ github.ref == 'refs/heads/main' }}
+            type=edge,branch=main
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v4
@@ -45,9 +54,8 @@ jobs:
           file: ./Dockerfile
           platforms: linux/amd64
           push: true
-          tags: |
-            ${{ steps.image.outputs.name }}:${{ steps.image.outputs.tag }}
-            ${{ steps.image.outputs.name }}:latest
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -55,6 +63,7 @@ jobs:
   release:
     name: Create GitHub release
     needs: [docker]
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write

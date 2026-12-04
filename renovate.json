@@ -2,6 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
   "platformAutomerge": true,
+  "pre-commit": { "enabled": true },
   "vulnerabilityAlerts": { "automerge": true },
   "packageRules": [
     { "matchUpdateTypes": ["patch", "minor"], "automerge": true }

@@ -10,6 +10,8 @@ Proof of concept of an overnight multi-agent shift with Claude Code over the ope
 
 ## Decisions
 
+- Logging via stdlib `logging` to stderr (`[YYYY-MM-DD HH:MM:SS] msg`, INFO; `-v` for DEBUG). stdout carries only the final PR URL. No log files: compose uses the `journald` driver.
+- Fixed strings live in `Prompts`, `PRText` and `Messages` at the top of `nightshift.py`.
 - Deliberately simple: one project per run, no config file; the repo is the only argument.
 - Docs, comments and logs are in English. Agent prompts and PR text are in Spanish on purpose (the human reviewer's language), and so are the JSON keys the agents return (`aprobado`, `informe`, `comentarios`, `titulo`, `cuerpo`).
 - At most 2 Reviewer → Implementer fix rounds. If still not approved, the PR is opened as a draft.
@@ -18,6 +20,7 @@ Proof of concept of an overnight multi-agent shift with Claude Code over the ope
 - PRs are never merged: shared `RULES` via `--append-system-prompt`, the PR is created by the script, and at the end it verifies the PR is open with auto-merge off and the base branch is unchanged.
 - Never runs as root (Claude Code rejects `--dangerously-skip-permissions` as root). The image reuses the base image's `node` user (UID 1000), renamed to `claudio`.
 - `preflight()` runs every non-AI check (claude CLI, repo/issues readable, clone, `git push --dry-run`) before the first agent; `--check` runs only that. On failure the temp dir is kept for recovery.
+- `preflight()` runs every non-AI check (claude CLI, repo/issues readable, clone, `git push --dry-run`) before the first agent; `--check` runs only that. On failure the temp dir is kept for recovery.
 - Python ≥ 3.11 (the image is Debian bookworm). Do not use 3.12+ only APIs such as `TemporaryDirectory(delete=...)`; CI runs the script inside the image to catch it.
 
 ## Checks
@@ -25,6 +28,7 @@ Proof of concept of an overnight multi-agent shift with Claude Code over the ope
 There are no tests. Same as CI:
 
 ```bash
+pre-commit run --all-files   # ruff check --fix + ruff format (ruff.toml)
 python3 -m py_compile nightshift.py
 sh -n entrypoint.sh
 cp .env.example .env && docker compose config --quiet
@@ -34,4 +38,8 @@ docker build -t nightshift:dev .
 ## Workflow
 
 - Work on a branch, open a PR against `main`; CI (`test` job) must pass. Use Conventional Commits.
-- Releases: pushing a `v*` tag publishes the image to `ghcr.io/ldotlopez/nightshift` (version and `latest`) and creates the GitHub release.
+- Releases: pushing a `v*` tag publishes the image to `ghcr.io/ldotlopez/nightshift` (version and `latest`) and creates the GitHub release. Every push to `main` publishes `sha-<short sha>` and `edge`.
+
+## Language
+
+- Use english

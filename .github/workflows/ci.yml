@@ -16,6 +16,9 @@ jobs:
       - name: Check out
         uses: actions/checkout@v7
 
+      - name: Lint and format check (ruff via pre-commit)
+        run: pipx run pre-commit run --all-files --show-diff-on-failure
+
       - name: Check Python syntax
         run: python3 -m py_compile nightshift.py
 
