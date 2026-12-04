@@ -16,6 +16,7 @@ Agent prompts and PR text are intentionally in Spanish (the reviewer's language)
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -216,10 +217,17 @@ def main():
     ap.add_argument("--keep", action="store_true", help="keep the temporary directory")
     args = ap.parse_args()
 
-    with tempfile.TemporaryDirectory(prefix="nightshift-", delete=not args.keep) as tmp:
+    # mkdtemp + rmtree instead of TemporaryDirectory(delete=...), which needs Python 3.12
+    tmp = tempfile.mkdtemp(prefix="nightshift-")
+    try:
         log(f"Start — {args.repo}")
         run_shift(args.repo, f"{tmp}/repo")
         log("Done.")
+    finally:
+        if args.keep:
+            log(f"Keeping {tmp}")
+        else:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":

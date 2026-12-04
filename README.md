@@ -71,7 +71,7 @@ The container mounts nothing from the host and runs as a non-root user (`user:` 
 
 ## Running without Docker
 
-Requires Python ≥ 3.12, `claude`, `gh` (authenticated) and `git`. **Only under an isolated user**: agents run with `--dangerously-skip-permissions`.
+Requires Python ≥ 3.11, `claude`, `gh` (authenticated) and `git`. **Only under an isolated user**: agents run with `--dangerously-skip-permissions`.
 
 ```bash
 python3 nightshift.py owner/repo          # --keep preserves the temporary directory
