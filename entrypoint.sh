@@ -9,12 +9,13 @@ if [ "$(id -u)" = 0 ]; then
 fi
 
 # A UID with no /etc/passwd entry usually gets HOME=/, which is not writable.
-# Claude Code (~/.claude) and gh/git (~/.config, ~/.gitconfig) need a writable HOME.
+# Claude Code (~/.claude) and gh (~/.config) need a writable HOME.
 if [ ! -w "${HOME:-/nonexistent}" ]; then
     HOME="$(mktemp -d /tmp/home-XXXXXX)"
     export HOME
 fi
 echo "User $(id -u):$(id -g), HOME=$HOME" >&2
 
-gh auth setup-git >&2
+# The GitHub token (--gh-token-file or $GH_TOKEN) and git's credential helper are set up
+# by nightshift.py itself, per run.
 exec python3 /app/nightshift.py "$@"
