@@ -19,6 +19,10 @@ Proof of concept: one Python script, no configuration beyond the target repo and
 | 5 | Reviewer | Opus | Reviews from a fresh context; up to 2 fix rounds with the Implementer |
 | 6 | Coordinator | Opus | Writes the PR; the script opens it (`Closes #n`). If not approved, as a **draft** |
 
+Before any agent runs, a **preflight** checks everything that does not need AI, so a broken setup costs no tokens: `claude` is installed, the repo and its issues are readable, the clone works and the token can push (`git push --dry-run`, which writes nothing). Issue and PR write access cannot be tested without side effects, so make sure the token has them. Run only the preflight with `--check`.
+
+If a shift fails, its working directory is kept (path in the log) so the work can be recovered; it is removed only after a successful run, unless `--keep` is given.
+
 Each agent is a `claude -p` subprocess. Everything happens in a fresh clone inside a temporary directory that is removed at the end.
 
 ### What you get in the PR
@@ -50,6 +54,7 @@ mkdir -p /opt/stacks/nightshift && cd /opt/stacks/nightshift
 # copy compose.yaml and .env.example here
 cp .env.example .env && chmod 600 .env   # fill in tokens and PUID/PGID
 docker compose pull                      # or: docker compose build
+docker compose run --rm nightshift owner/repo --check   # preflight only, no tokens spent
 docker compose run --rm nightshift owner/repo
 ```
 
@@ -74,6 +79,7 @@ The container mounts nothing from the host and runs as a non-root user (`user:` 
 Requires Python ≥ 3.11, `claude`, `gh` (authenticated) and `git`. **Only under an isolated user**: agents run with `--dangerously-skip-permissions`.
 
 ```bash
+python3 nightshift.py owner/repo --check  # preflight only
 python3 nightshift.py owner/repo          # --keep preserves the temporary directory
 ```
 

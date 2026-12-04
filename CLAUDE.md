@@ -17,6 +17,7 @@ Proof of concept of an overnight multi-agent shift with Claude Code over the ope
 - The Implementer and the Coordinator keep their session with `--resume`; the Reviewer always starts fresh.
 - PRs are never merged: shared `RULES` via `--append-system-prompt`, the PR is created by the script, and at the end it verifies the PR is open with auto-merge off and the base branch is unchanged.
 - Never runs as root (Claude Code rejects `--dangerously-skip-permissions` as root). The image reuses the base image's `node` user (UID 1000), renamed to `claudio`.
+- `preflight()` runs every non-AI check (claude CLI, repo/issues readable, clone, `git push --dry-run`) before the first agent; `--check` runs only that. On failure the temp dir is kept for recovery.
 - Python ≥ 3.11 (the image is Debian bookworm). Do not use 3.12+ only APIs such as `TemporaryDirectory(delete=...)`; CI runs the script inside the image to catch it.
 
 ## Checks

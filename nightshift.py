@@ -72,12 +72,36 @@ def details(summary, text):
     return f"<details>\n<summary>{summary}</summary>\n\n{text}\n\n</details>"
 
 
-def run_shift(repo, work):
+def preflight(repo, work):
+    """Check every non-AI prerequisite before spending tokens. Returns the base branch.
+
+    Clones the repo into work. Aborts with a clear message on the first failure.
+    Issue and PR write access cannot be tested without side effects; push access can.
+    """
+    def check(name, cmd, cwd="/"):
+        out = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+        if out.returncode != 0:
+            sys.exit(f"✗ Preflight failed: {name}\n{out.stderr.strip()}")
+        log(f"✓ {name}")
+        return out.stdout
+
+    check("claude CLI available", ["claude", "--version"])
+    base = json.loads(check("repo readable", ["gh", "repo", "view", repo, "--json",
+                                              "defaultBranchRef"]))["defaultBranchRef"]["name"]
+    check("issues readable", ["gh", "issue", "list", "-R", repo, "--limit", "1"])
+    check("repo cloned", ["gh", "repo", "clone", repo, work, "--", "--quiet"])
+    # --dry-run still asks GitHub for push access (receive-pack handshake) but writes nothing
+    check("push access (git push --dry-run)",
+          ["git", "push", "--dry-run", "origin", "HEAD:refs/heads/nightshift/preflight"], work)
+    return base
+
+
+def run_shift(repo, work, check_only=False):
     git = lambda *a: run(["git", *a], work)
-    base = json.loads(run(["gh", "repo", "view", repo, "--json", "defaultBranchRef"], "/")
-                      )["defaultBranchRef"]["name"]
-    log(f"Cloning {repo} (branch {base}) into {work}")
-    run(["gh", "repo", "clone", repo, work, "--", "--quiet"], "/")
+    log(f"Preflight for {repo}")
+    base = preflight(repo, work)
+    if check_only:
+        return log("Preflight OK, nothing else to do (--check).")
     base_sha = git("rev-parse", "HEAD").strip()
 
     # 1. Reader: open issues as compact JSON Lines
@@ -215,16 +239,21 @@ def main():
     ap = argparse.ArgumentParser(description="Night Shift: overnight multi-agent run over GitHub issues")
     ap.add_argument("repo", help="GitHub owner/repo")
     ap.add_argument("--keep", action="store_true", help="keep the temporary directory")
+    ap.add_argument("--check", action="store_true",
+                    help="only run the preflight checks (no AI, no tokens spent)")
     args = ap.parse_args()
 
     # mkdtemp + rmtree instead of TemporaryDirectory(delete=...), which needs Python 3.12
     tmp = tempfile.mkdtemp(prefix="nightshift-")
+    ok = False
     try:
         log(f"Start — {args.repo}")
-        run_shift(args.repo, f"{tmp}/repo")
+        run_shift(args.repo, f"{tmp}/repo", check_only=args.check)
+        ok = True
         log("Done.")
     finally:
-        if args.keep:
+        # On failure keep the work so it can be recovered (e.g. docker cp from a stopped container)
+        if args.keep or not ok:
             log(f"Keeping {tmp}")
         else:
             shutil.rmtree(tmp, ignore_errors=True)
