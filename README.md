@@ -56,8 +56,10 @@ docker compose run --rm nightshift owner/repo
 Host crontab:
 
 ```cron
-0 2 * * * cd /opt/stacks/nightshift && docker compose run --rm nightshift owner/repo >> /var/log/nightshift.log 2>&1
+0 2 * * * cd /opt/stacks/nightshift && docker compose run --rm nightshift owner/repo
 ```
+
+Logs go to the host journal through the `journald` logging driver (`journalctl -t nightshift`), and stdout only contains the PR URL. This requires systemd-journald on the host; without it `docker compose run` fails, so remove the `logging:` block from `compose.yaml` there.
 
 The container mounts nothing from the host and runs as a non-root user (`user:` set from `PUID`/`PGID`), with all capabilities dropped, `no-new-privileges` and memory/CPU/PID limits.
 
@@ -74,8 +76,18 @@ The container mounts nothing from the host and runs as a non-root user (`user:` 
 Requires Python ≥ 3.11, `claude`, `gh` (authenticated) and `git`. **Only under an isolated user**: agents run with `--dangerously-skip-permissions`.
 
 ```bash
-python3 nightshift.py owner/repo          # --keep preserves the temporary directory
+python3 nightshift.py owner/repo          # --keep preserves the temporary directory, -v enables debug logging
 ```
+
+Cron without a log file (or let cron mail the output with `MAILTO`):
+
+```cron
+0 2 * * * python3 /path/nightshift.py owner/repo 2>&1 | logger -t nightshift
+```
+
+## Logs
+
+Logs go to stderr as `[YYYY-MM-DD HH:MM:SS] …`, at INFO level by default and DEBUG with `-v`. stdout carries only the PR URL, or nothing if there are no open issues.
 
 ## Development
 

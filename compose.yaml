@@ -21,3 +21,8 @@ services:
     cpus: 2
     # Nothing from the host is mounted: everything lives and dies in the container
     restart: "no"
+    # Logs go to the host journal: journalctl -t nightshift
+    logging:
+      driver: journald
+      options:
+        tag: nightshift
