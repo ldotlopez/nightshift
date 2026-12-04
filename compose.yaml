@@ -1,0 +1,23 @@
+# Ejecución puntual (no es un servicio permanente):
+#   docker compose run --rm night-shift owner/repo
+services:
+  night-shift:
+    # Imagen publicada en GHCR; `docker compose build` la construye en local si lo prefieres
+    image: ghcr.io/ldotlopez/night-shift:latest
+    build: .
+    # Cualquier UID/GID no root; por defecto 1000:1000. Ej.: PUID=1001 en .env
+    user: "${PUID:-1000}:${PGID:-1000}"
+    env_file: .env
+    environment:
+      GIT_AUTHOR_NAME: claudio
+      GIT_AUTHOR_EMAIL: claudio@localhost
+      GIT_COMMITTER_NAME: claudio
+      GIT_COMMITTER_EMAIL: claudio@localhost
+    # Contención: sin capacidades, sin escalada, con límites de recursos
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 512
+    mem_limit: 4g
+    cpus: 2
+    # Nada del host montado: todo vive y muere dentro del contenedor
+    restart: "no"

@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Check Python syntax
+        run: python3 -m py_compile night_shift.py
+
+      - name: Check shell syntax
+        run: sh -n entrypoint.sh
+
+      - name: Validate compose file
+        run: cp .env.example .env && docker compose config --quiet
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: night-shift:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test image
+        run: |
+          docker run --rm --entrypoint sh night-shift:ci -c \
+            'id && claude --version && gh --version | head -1 && git --version && python3 /app/night_shift.py --help'
+          # Must refuse to run as root
+          if docker run --rm --user 0 night-shift:ci owner/repo; then
+            echo "::error::Container ran as root"; exit 1
+          fi
