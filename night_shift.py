@@ -19,6 +19,10 @@ from datetime import datetime
 MAX_ROUNDS = 2
 MODELS = {"lector": "haiku", "coordinador": "opus", "arquitecto": "opus",
           "implementador": "sonnet", "revisor": "opus"}
+# Reglas comunes a todos los agentes: la revisión final y el merge son humanos
+RULES = ("Reglas no negociables: nunca hagas merge de una PR, nunca actives auto-merge, "
+         "nunca apruebes una PR, nunca hagas push a la rama base ni cierres issues. "
+         "La PR la crea el orquestador y la revisa y fusiona un humano.")
 
 
 def log(msg):
@@ -36,7 +40,8 @@ def run(cmd, cwd):
 def claude(workdir, agent, prompt, resume=None):
     """Lanza un agente en workdir. Devuelve (texto, session_id)."""
     cmd = ["claude", "-p", prompt, "--model", MODELS[agent],
-           "--output-format", "json", "--dangerously-skip-permissions"]
+           "--output-format", "json", "--dangerously-skip-permissions",
+           "--append-system-prompt", RULES]
     if resume:
         cmd += ["--resume", resume]
     log(f"→ {agent} ({MODELS[agent]}){' [resume]' if resume else ''}")
@@ -59,6 +64,7 @@ def run_shift(repo, work):
                       )["defaultBranchRef"]["name"]
     log(f"Clonando {repo} (rama {base}) en {work}")
     run(["gh", "repo", "clone", repo, work, "--", "--quiet"], "/")
+    base_sha = git("rev-parse", "HEAD").strip()
 
     # 1. Lector: issues abiertas en JSON Lines compacto
     issues, _ = claude(work, "lector", f"""Ejecuta `gh issue list -R {repo} --state open --limit 100 \
@@ -104,18 +110,42 @@ Ejecuta los tests si existen. Responde con JSON: {{"aprobado":true|false,"inform
 Corrígelos y haz commit:
 {review['informe']}""", resume=impl_sid)
 
-    # 6. Coordinador: PR o comentario
+    # 6. Coordinador: redacta la PR (la crea el script, nunca se fusiona) o comenta el rechazo
     if review["aprobado"]:
-        git("push", "-u", "origin", branch)
-        closes = " ".join(f"Closes #{n}" for n in task["issues"])
-        claude(work, "coordinador", f"""La implementación está aprobada en la rama {branch}. \
-Crea la PR con `gh pr create -R {repo} --base {base} --head {branch}`, título claro y en el \
-cuerpo un resumen, el informe del Revisor y "{closes}".
+        text, _ = claude(work, "coordinador", f"""La implementación está aprobada en la rama \
+{branch}. Redacta la PR (no la crees tú). Responde con JSON: {{"titulo":"...","cuerpo":"..."}} \
+con un resumen de los cambios y el informe del Revisor en el cuerpo.
 Informe: {review['informe']}""", resume=coord_sid)
+        pr = extract_json(text)
+        closes = "\n".join(f"Closes #{n}" for n in task["issues"])
+        body = f"{pr['cuerpo']}\n\n{closes}\n\n---\n🌙 Night Shift — pendiente de revisión humana, no fusionar automáticamente."
+        git("push", "-u", "origin", branch)
+        url = run(["gh", "pr", "create", "-R", repo, "--base", base, "--head", branch,
+                   "--title", pr["titulo"], "--body", body], work).strip()
+        log(f"PR creada: {url}")
+        check_pr_open(repo, url)
     else:
         claude(work, "coordinador", f"""La implementación fue rechazada tras {MAX_ROUNDS} rondas. \
 Comenta en las issues {task['issues']} con `gh issue comment -R {repo}` el informe del Revisor:
 {review['informe']}""", resume=coord_sid)
+
+    # Salvaguarda: la rama base debe seguir intacta
+    remote_sha = git("ls-remote", "origin", f"refs/heads/{base}").split()[0]
+    if remote_sha != base_sha:
+        sys.exit(f"✗ La rama {base} ha cambiado durante el turno ({base_sha[:8]} → {remote_sha[:8]}). Revísalo.")
+    log(f"Rama {base} intacta ({base_sha[:8]}).")
+
+
+def check_pr_open(repo, url):
+    """Comprueba que la PR sigue abierta y sin auto-merge; lo desactiva si alguien lo activó."""
+    info = json.loads(run(["gh", "pr", "view", url, "-R", repo, "--json",
+                           "state,autoMergeRequest"], "/"))
+    if info["state"] != "OPEN":
+        sys.exit(f"✗ La PR {url} está en estado {info['state']}, debería estar abierta.")
+    if info["autoMergeRequest"]:
+        run(["gh", "pr", "merge", url, "-R", repo, "--disable-auto"], "/")
+        log("⚠ Auto-merge estaba activado en la PR; desactivado.")
+    log("PR abierta, sin auto-merge, a la espera de revisión.")
 
 
 def main():

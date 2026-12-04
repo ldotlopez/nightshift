@@ -13,6 +13,7 @@ Prueba de concepto de un turno nocturno multiagente con Claude Code sobre las is
 - Enfoque deliberadamente simple: un único proyecto por ejecución, sin archivo de configuración; el repo es el único argumento.
 - Máximo 2 rondas de corrección Revisor ↔ Implementador. Si no se aprueba, no hay PR: se comenta el informe en la issue.
 - El Implementador y el Coordinador conservan sesión con `--resume`; el Revisor siempre empieza de cero.
+- Las PRs nunca se fusionan: reglas comunes (`RULES`) por `--append-system-prompt`, la PR la crea el script, y se verifica al final que sigue abierta sin auto-merge y que la rama base no cambió.
 - Nunca corre como root (Claude Code rechaza `--dangerously-skip-permissions` como root).
 - Python ≥ 3.12 (`TemporaryDirectory(delete=...)`).
 

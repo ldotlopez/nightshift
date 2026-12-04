@@ -16,7 +16,15 @@ Prueba de concepto: un solo script en Python, sin configuración más allá del 
 | 3 | Arquitecto | Opus | Escribe un plan de implementación concreto |
 | 4 | Implementador | Sonnet | Implementa y hace commit; conserva la sesión (`--resume`) |
 | 5 | Revisor | Opus | Revisa desde cero; hasta 2 rondas de corrección con el Implementador |
-| 6 | Coordinador | Opus | Si se aprueba, abre la PR (`Closes #n`); si no, comenta el informe en la issue |
+| 6 | Coordinador | Opus | Si se aprueba, redacta la PR y el script la abre (`Closes #n`); si no, comenta el informe en la issue |
+
+**Las PRs nunca se fusionan solas**: la revisión final y el merge son tuyos. Para garantizarlo:
+
+- Todos los agentes reciben por `--append-system-prompt` la prohibición de fusionar, activar auto-merge, aprobar PRs o empujar a la rama base.
+- La PR la crea el script con `gh pr create`, no un agente.
+- Al final el script comprueba que la PR sigue abierta y sin auto-merge (si lo encuentra activado, lo desactiva), y que la rama base no ha cambiado durante el turno. Si algo falla, termina con error.
+
+Para un bloqueo duro, añade en el repo objetivo un ruleset en la rama base que exija una revisión aprobada: el token no puede aprobar sus propias PRs.
 
 Cada agente es un subproceso `claude -p`. Todo ocurre en un clon nuevo dentro de un directorio temporal que se borra al terminar.
 
