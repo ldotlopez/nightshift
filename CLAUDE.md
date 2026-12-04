@@ -11,7 +11,8 @@ Prueba de concepto de un turno nocturno multiagente con Claude Code sobre las is
 ## Decisiones
 
 - Enfoque deliberadamente simple: un único proyecto por ejecución, sin archivo de configuración; el repo es el único argumento.
-- Máximo 2 rondas de corrección Revisor ↔ Implementador. Si no se aprueba, no hay PR: se comenta el informe en la issue.
+- Máximo 2 rondas de corrección Revisor ↔ Implementador. Si no se aprueba, la PR se abre como borrador.
+- El Revisor devuelve `comentarios` anclados a líneas del diff; los del último turno se publican como revisión COMMENT (fallback: comentario general si la API da 422). También se pasan al Implementador en cada corrección.
 - El Implementador y el Coordinador conservan sesión con `--resume`; el Revisor siempre empieza de cero.
 - Las PRs nunca se fusionan: reglas comunes (`RULES`) por `--append-system-prompt`, la PR la crea el script, y se verifica al final que sigue abierta sin auto-merge y que la rama base no cambió.
 - Nunca corre como root (Claude Code rechaza `--dangerously-skip-permissions` como root).

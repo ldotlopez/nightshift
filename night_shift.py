@@ -23,6 +23,7 @@ MODELS = {"lector": "haiku", "coordinador": "opus", "arquitecto": "opus",
 RULES = ("Reglas no negociables: nunca hagas merge de una PR, nunca actives auto-merge, "
          "nunca apruebes una PR, nunca hagas push a la rama base ni cierres issues. "
          "La PR la crea el orquestador y la revisa y fusiona un humano.")
+COSTS = {}  # coste acumulado por agente (USD)
 
 
 def log(msg):
@@ -46,8 +47,15 @@ def claude(workdir, agent, prompt, resume=None):
         cmd += ["--resume", resume]
     log(f"→ {agent} ({MODELS[agent]}){' [resume]' if resume else ''}")
     data = json.loads(run(cmd, workdir))
-    log(f"← {agent}: {data.get('total_cost_usd', 0):.2f} USD")
+    cost = data.get("total_cost_usd", 0)
+    COSTS[agent] = COSTS.get(agent, 0) + cost
+    log(f"← {agent}: {cost:.2f} USD")
     return data["result"], data["session_id"]
+
+
+def details(summary, text):
+    """Bloque plegable de Markdown para el cuerpo de la PR."""
+    return f"<details>\n<summary>{summary}</summary>\n\n{text}\n\n</details>"
 
 
 def extract_json(text):
@@ -97,43 +105,92 @@ rama actual y haz commit de los cambios:
 {plan}""")
 
     # 5. Bucle Revisor <-> Implementador
+    history = []  # (ronda, aprobado, informe)
     for rnd in range(MAX_ROUNDS + 1):
         text, _ = claude(work, "revisor", f"""Eres el Revisor. Evalúa de forma independiente los \
 cambios de `git diff {base}...HEAD` frente al objetivo:
 {task_json}
-Ejecuta los tests si existen. Responde con JSON: {{"aprobado":true|false,"informe":"..."}}""")
+Ejecuta los tests si existen. Responde con JSON:
+{{"aprobado":true|false,"informe":"valoración global",
+ "comentarios":[{{"path":"ruta/del/archivo","line":número,"body":"problema concreto y cómo arreglarlo"}}]}}
+Cada comentario va anclado a una línea que aparezca en el diff (número de línea en la versión \
+nueva del archivo). Si no hay nada que señalar en una línea concreta, deja la lista vacía.""")
         review = extract_json(text)
-        log(f"Revisión {rnd}: {'APROBADO' if review['aprobado'] else 'RECHAZADO'}")
+        review.setdefault("comentarios", [])
+        history.append((rnd, review["aprobado"], review["informe"]))
+        log(f"Revisión {rnd}: {'APROBADO' if review['aprobado'] else 'RECHAZADO'} "
+            f"({len(review['comentarios'])} comentario(s) en línea)")
         if review["aprobado"] or rnd == MAX_ROUNDS:
             break
+        notes = "\n".join(f"- {c['path']}:{c['line']}: {c['body']}" for c in review["comentarios"])
         _, impl_sid = claude(work, "implementador", f"""El Revisor ha encontrado problemas. \
 Corrígelos y haz commit:
-{review['informe']}""", resume=impl_sid)
+{review['informe']}
+{notes}""", resume=impl_sid)
 
-    # 6. Coordinador: redacta la PR (la crea el script, nunca se fusiona) o comenta el rechazo
-    if review["aprobado"]:
-        text, _ = claude(work, "coordinador", f"""La implementación está aprobada en la rama \
-{branch}. Redacta la PR (no la crees tú). Responde con JSON: {{"titulo":"...","cuerpo":"..."}} \
-con un resumen de los cambios y el informe del Revisor en el cuerpo.
-Informe: {review['informe']}""", resume=coord_sid)
-        pr = extract_json(text)
-        closes = "\n".join(f"Closes #{n}" for n in task["issues"])
-        body = f"{pr['cuerpo']}\n\n{closes}\n\n---\n🌙 Night Shift — pendiente de revisión humana, no fusionar automáticamente."
-        git("push", "-u", "origin", branch)
-        url = run(["gh", "pr", "create", "-R", repo, "--base", base, "--head", branch,
-                   "--title", pr["titulo"], "--body", body], work).strip()
-        log(f"PR creada: {url}")
-        check_pr_open(repo, url)
-    else:
-        claude(work, "coordinador", f"""La implementación fue rechazada tras {MAX_ROUNDS} rondas. \
-Comenta en las issues {task['issues']} con `gh issue comment -R {repo}` el informe del Revisor:
-{review['informe']}""", resume=coord_sid)
+    # 6. Coordinador redacta la PR; el script la crea (borrador si no se aprobó) y nunca se fusiona
+    approved = review["aprobado"]
+    status = ("La implementación está aprobada" if approved else
+              f"La implementación NO fue aprobada tras {MAX_ROUNDS} rondas de corrección; "
+              "se abrirá como borrador. Explica con claridad qué queda pendiente")
+    text, _ = claude(work, "coordinador", f"""{status} en la rama {branch}. Redacta la PR para el \
+humano que la revisará por la mañana (no la crees tú). Responde con JSON: \
+{{"titulo":"...","cuerpo":"..."}}. El cuerpo, en Markdown, debe incluir: qué se ha cambiado y \
+por qué, decisiones tomadas, riesgos o dudas abiertas, y qué conviene revisar o probar a mano. \
+Mira `git diff {base}...HEAD` y `git log {base}..HEAD`.
+Último informe del Revisor: {review['informe']}""", resume=coord_sid)
+    pr = extract_json(text)
+
+    closes = "\n".join(f"Closes #{n}" for n in task["issues"])
+    rounds = "\n\n".join(f"**Ronda {r}: {'✅ aprobado' if ok else '❌ rechazado'}**\n\n{rep}"
+                         for r, ok, rep in history)
+    costs = " · ".join(f"{a} {c:.2f}" for a, c in COSTS.items())
+    banner = ("" if approved else
+              f"> [!WARNING]\n> El Revisor **no aprobó** la implementación tras {MAX_ROUNDS} "
+              "rondas de corrección. Sus notas están como comentarios en las líneas afectadas.")
+    body = "\n\n".join(filter(None, [
+        banner, pr["cuerpo"], closes,
+        details(f"🔍 Revisión independiente ({len(history)} ronda(s), "
+                f"{len(history) - 1} corrección(es))", rounds),
+        details("📐 Plan del Arquitecto", plan),
+        f"---\n🌙 Night Shift — coste: {sum(COSTS.values()):.2f} USD ({costs}). "
+        "Pendiente de revisión humana, no fusionar automáticamente."]))
+
+    git("push", "-u", "origin", branch)
+    cmd = ["gh", "pr", "create", "-R", repo, "--base", base, "--head", branch,
+           "--title", pr["titulo"], "--body", body]
+    url = run(cmd + ([] if approved else ["--draft"]), work).strip()
+    log(f"PR {'creada' if approved else 'creada como borrador'}: {url}")
+    if review["comentarios"]:
+        post_review(repo, url, git("rev-parse", "HEAD").strip(), review)
+    check_pr_open(repo, url)
 
     # Salvaguarda: la rama base debe seguir intacta
     remote_sha = git("ls-remote", "origin", f"refs/heads/{base}").split()[0]
     if remote_sha != base_sha:
         sys.exit(f"✗ La rama {base} ha cambiado durante el turno ({base_sha[:8]} → {remote_sha[:8]}). Revísalo.")
     log(f"Rama {base} intacta ({base_sha[:8]}).")
+
+
+def post_review(repo, url, head_sha, review):
+    """Publica los comentarios del Revisor anclados a líneas del diff (revisión tipo COMMENT).
+
+    Si GitHub rechaza alguna línea (fuera del diff), los publica como un comentario general.
+    """
+    number = url.rstrip("/").rsplit("/", 1)[-1]
+    comments = [{"path": c["path"], "line": int(c["line"]), "side": "RIGHT", "body": c["body"]}
+                for c in review["comentarios"]]
+    payload = {"commit_id": head_sha, "event": "COMMENT", "comments": comments,
+               "body": f"🔍 **Revisor (Night Shift)**: {review['informe']}"}
+    out = subprocess.run(["gh", "api", f"repos/{repo}/pulls/{number}/reviews", "--input", "-"],
+                         input=json.dumps(payload), capture_output=True, text=True)
+    if out.returncode == 0:
+        return log(f"Revisión publicada con {len(comments)} comentario(s) en línea.")
+    log(f"⚠ GitHub rechazó los comentarios en línea ({out.stderr.strip()[:200]}); "
+        "se publican como comentario general.")
+    notes = "\n".join(f"- `{c['path']}:{c['line']}` — {c['body']}" for c in comments)
+    run(["gh", "pr", "comment", url, "-R", repo, "--body",
+         f"{payload['body']}\n\n{notes}"], "/")
 
 
 def check_pr_open(repo, url):

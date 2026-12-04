@@ -16,7 +16,15 @@ Prueba de concepto: un solo script en Python, sin configuración más allá del 
 | 3 | Arquitecto | Opus | Escribe un plan de implementación concreto |
 | 4 | Implementador | Sonnet | Implementa y hace commit; conserva la sesión (`--resume`) |
 | 5 | Revisor | Opus | Revisa desde cero; hasta 2 rondas de corrección con el Implementador |
-| 6 | Coordinador | Opus | Si se aprueba, redacta la PR y el script la abre (`Closes #n`); si no, comenta el informe en la issue |
+| 6 | Coordinador | Opus | Redacta la PR y el script la abre (`Closes #n`). Si no se aprobó, como **borrador** |
+
+### Qué encontrarás en la PR por la mañana
+
+- Descripción del Coordinador: qué cambia y por qué, decisiones, riesgos y qué revisar o probar a mano.
+- Historial plegable de todas las rondas del Revisor y el plan del Arquitecto.
+- Los comentarios del último Revisor anclados a las líneas de código (revisión de tipo *comment*). Si GitHub rechaza alguna línea, van como comentario general.
+- Coste por agente.
+- Si el Revisor no aprobó tras 2 rondas, la PR se abre como **borrador** con un aviso arriba.
 
 **Las PRs nunca se fusionan solas**: la revisión final y el merge son tuyos. Para garantizarlo:
 
