@@ -80,7 +80,7 @@ The container mounts nothing from the host and runs as a non-root user (`user:` 
 5. **Repository permissions**: Contents *Read and write*, Pull requests *Read and write*, Issues *Read-only*. Metadata *Read-only* is added automatically. Only if tasks may edit `.github/workflows/`, also add Workflows *Read and write*. Nothing else.
 6. Generate the token, then copy the `github_pat_…` value into `GH_TOKEN=` in `.env`.
 
-With the base-branch ruleset in place, this token cannot merge or approve anything on its own; see [PRs are never merged automatically](#prs-are-never-merged-automatically).
+This token can never approve its own PRs, but without protection on the base branch it could merge them. If you add the base-branch ruleset that requires an approving review, it cannot merge on its own either; see [PRs are never merged automatically](#prs-are-never-merged-automatically).
 
 #### Claude token
 
