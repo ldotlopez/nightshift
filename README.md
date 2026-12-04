@@ -71,8 +71,32 @@ The container mounts nothing from the host and runs as a non-root user (`user:` 
 | Variable | Description |
 |---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | Token from `claude setup-token` (or set `ANTHROPIC_API_KEY`) |
-| `GH_TOKEN` | Fine-grained token scoped to the target repo: Contents and Pull requests *Read and write*, Issues *Read-only* (add Workflows *Read and write* only if tasks may edit `.github/workflows/`) |
+| `GH_TOKEN` | Fine-grained GitHub token for the target repo, see below |
 | `PUID` / `PGID` | UID/GID the container runs as (never 0). Default `1000` |
+
+#### GitHub token (`GH_TOKEN`)
+
+1. Open https://github.com/settings/personal-access-tokens/new (Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token).
+2. **Token name**: e.g. `nightshift-<repo>`. **Expiration**: as short as practical (e.g. 90 days) and set a reminder: when it expires, the nightly run stops at the preflight.
+3. **Resource owner**: the account or organization that owns the target repo.
+4. **Repository access**: *Only select repositories* → the target repo.
+5. **Repository permissions**:
+
+   | Permission | Access | Used for |
+   |---|---|---|
+   | Contents | Read and write | Clone and push the `nightshift/issue-*` branch |
+   | Pull requests | Read and write | Open the PR, post the review with inline comments, check its state, turn auto-merge off |
+   | Issues | Read-only | List open issues. `Closes #n` is applied by GitHub on merge, not by the token |
+   | Metadata | Read-only | Added automatically |
+   | Workflows | Read and write | **Only** if tasks may edit `.github/workflows/`; without it GitHub rejects such pushes |
+
+   Nothing else.
+6. Generate and paste the `github_pat_…` value into `GH_TOKEN=`.
+7. Validate: `docker compose run --rm nightshift owner/repo --check`. It verifies read access and push access (`git push --dry-run`, writes nothing). Pull request write access cannot be checked without side effects, so double-check it.
+
+#### Claude token (`CLAUDE_CODE_OAUTH_TOKEN`)
+
+Run `claude setup-token` on a machine where Claude Code is logged in and paste the printed token. Alternatively, leave it empty and set `ANTHROPIC_API_KEY` with a key from https://console.anthropic.com/settings/keys (billed per use).
 
 ## Running without Docker
 
