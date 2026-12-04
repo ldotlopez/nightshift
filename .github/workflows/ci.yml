@@ -44,6 +44,12 @@ jobs:
         run: |
           docker run --rm --entrypoint sh nightshift:ci -c \
             'id && claude --version && gh --version | head -1 && git --version && python3 /app/nightshift.py --help'
+          # Real run inside the image (its Python, not the runner's): with a bogus token it must
+          # reach the first GitHub call and fail cleanly, without a Python traceback
+          out="$(docker run --rm -e GH_TOKEN=invalid nightshift:ci owner/repo 2>&1)" && exit 1
+          echo "$out"
+          echo "$out" | grep -q "Start — owner/repo"
+          if echo "$out" | grep -q Traceback; then echo "::error::Python traceback in image run"; exit 1; fi
           # Must refuse to run as root
           if docker run --rm --user 0 nightshift:ci owner/repo; then
             echo "::error::Container ran as root"; exit 1
