@@ -26,6 +26,7 @@ Proof of concept of an overnight multi-agent shift with Claude Code over the ope
 There are no tests. Same as CI:
 
 ```bash
+pre-commit run --all-files   # ruff check --fix + ruff format (ruff.toml)
 python3 -m py_compile nightshift.py
 sh -n entrypoint.sh
 cp .env.example .env && docker compose config --quiet

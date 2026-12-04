@@ -14,6 +14,7 @@ PRs are never merged: final review and merge are always human.
 
 Agent prompts and PR text are intentionally in Spanish (the reviewer's language).
 """
+
 import argparse
 import json
 import logging
@@ -24,16 +25,24 @@ import sys
 import tempfile
 
 MAX_ROUNDS = 2  # Reviewer -> Implementer fix rounds
-MODELS = {"reader": "haiku", "coordinator": "opus", "architect": "opus",
-          "implementer": "sonnet", "reviewer": "opus"}
+MODELS = {
+    "reader": "haiku",
+    "coordinator": "opus",
+    "architect": "opus",
+    "implementer": "sonnet",
+    "reviewer": "opus",
+}
 
 
 class Prompts:
     """Agent prompts (Spanish on purpose: the human reviewer's language)."""
+
     # Appended to every agent's system prompt: merging is always a human decision
-    RULES = ("Reglas no negociables: nunca hagas merge de una PR, nunca actives auto-merge, "
-             "nunca apruebes una PR, nunca hagas push a la rama base ni cierres issues. "
-             "La PR la crea el orquestador y la revisa y fusiona un humano.")
+    RULES = (
+        "Reglas no negociables: nunca hagas merge de una PR, nunca actives auto-merge, "
+        "nunca apruebes una PR, nunca hagas push a la rama base ni cierres issues. "
+        "La PR la crea el orquestador y la revisa y fusiona un humano."
+    )
     READER = """Ejecuta `gh issue list -R {repo} --state open --limit 100 \
 --json number,title,labels,body`. Devuelve SOLO JSON Lines, una issue por línea:
 {{"n":número,"t":"título","l":["etiquetas"],"d":[números de issues de las que depende],"s":"resumen ≤30 palabras"}}"""
@@ -62,8 +71,10 @@ Corrígelos y haz commit:
 {notes}"""
     FIX_NOTE = "- {path}:{line}: {body}"
     STATUS_APPROVED = "La implementación está aprobada"
-    STATUS_REJECTED = ("La implementación NO fue aprobada tras {max_rounds} rondas de corrección; "
-                       "se abrirá como borrador. Explica con claridad qué queda pendiente")
+    STATUS_REJECTED = (
+        "La implementación NO fue aprobada tras {max_rounds} rondas de corrección; "
+        "se abrirá como borrador. Explica con claridad qué queda pendiente"
+    )
     COORDINATOR_PR = """{status} en la rama {branch}. Redacta la PR para el \
 humano que la revisará por la mañana (no la crees tú). Responde con JSON: \
 {{"titulo":"...","cuerpo":"..."}}. El cuerpo, en Markdown, debe incluir: qué se ha cambiado y \
@@ -74,23 +85,29 @@ Mira `git diff {base}...HEAD` y `git log {base}..HEAD`.
 
 class PRText:
     """Pull request body and comment texts (Spanish)."""
+
     CLOSES = "Closes #{n}"
     ROUND = "**Ronda {r}: {verdict}**\n\n{report}"
     ROUND_APPROVED = "✅ aprobado"
     ROUND_REJECTED = "❌ rechazado"
-    DRAFT_BANNER = ("> [!WARNING]\n> El Revisor **no aprobó** la implementación tras {max_rounds} "
-                    "rondas de corrección. Sus notas están como comentarios en las líneas afectadas.")
+    DRAFT_BANNER = (
+        "> [!WARNING]\n> El Revisor **no aprobó** la implementación tras {max_rounds} "
+        "rondas de corrección. Sus notas están como comentarios en las líneas afectadas."
+    )
     DETAILS = "<details>\n<summary>{summary}</summary>\n\n{text}\n\n</details>"
     REVIEW_SUMMARY = "🔍 Revisión independiente ({rounds} ronda(s), {fixes} corrección(es))"
     PLAN_SUMMARY = "📐 Plan del Arquitecto"
-    FOOTER = ("---\n🌙 Night Shift — coste: {total:.2f} USD ({costs}). "
-              "Pendiente de revisión humana, no fusionar automáticamente.")
+    FOOTER = (
+        "---\n🌙 Night Shift — coste: {total:.2f} USD ({costs}). "
+        "Pendiente de revisión humana, no fusionar automáticamente."
+    )
     REVIEW_BODY = "🔍 **Revisor (Night Shift)**: {report}"
     REVIEW_NOTE = "- `{path}:{line}` — {body}"
 
 
 class Messages:
     """Log, CLI and error messages (English)."""
+
     CLI_DESCRIPTION = "Night Shift: overnight multi-agent run over GitHub issues"
     CLI_REPO = "GitHub owner/repo"
     CLI_KEEP = "keep the temporary directory"
@@ -113,8 +130,9 @@ class Messages:
     PR_OPENED = "PR opened{draft}: {url}"
     DRAFT_TAG = " as draft"
     REVIEW_POSTED = "Review posted with {n} inline comment(s)."
-    REVIEW_FALLBACK = ("⚠ GitHub rejected the inline comments ({error}); "
-                       "posting them as a plain comment.")
+    REVIEW_FALLBACK = (
+        "⚠ GitHub rejected the inline comments ({error}); posting them as a plain comment."
+    )
     PR_NOT_OPEN = "✗ PR {url} is {state}, it should be open."
     AUTOMERGE_DISABLED = "⚠ Auto-merge was enabled on the PR; disabled."
     PR_WAITING = "PR open, auto-merge off, waiting for human review."
@@ -124,7 +142,7 @@ class Messages:
 
 LOG_FORMAT = "[%(asctime)s] %(message)s"
 LOG_DATEFMT = "%Y-%m-%d %H:%M:%S"
-COSTS = {}    # accumulated cost per agent (USD)
+COSTS = {}  # accumulated cost per agent (USD)
 
 
 log = logging.getLogger("nightshift")
@@ -148,13 +166,25 @@ def run(cmd, cwd):
 
 def claude(workdir, agent, prompt, resume=None):
     """Run one agent in workdir. Returns (text, session_id)."""
-    cmd = ["claude", "-p", prompt, "--model", MODELS[agent],
-           "--output-format", "json", "--dangerously-skip-permissions",
-           "--append-system-prompt", Prompts.RULES]
+    cmd = [
+        "claude",
+        "-p",
+        prompt,
+        "--model",
+        MODELS[agent],
+        "--output-format",
+        "json",
+        "--dangerously-skip-permissions",
+        "--append-system-prompt",
+        Prompts.RULES,
+    ]
     if resume:
         cmd += ["--resume", resume]
-    log.info(Messages.AGENT_START.format(agent=agent, model=MODELS[agent],
-                                    resume=Messages.RESUME_TAG if resume else ""))
+    log.info(
+        Messages.AGENT_START.format(
+            agent=agent, model=MODELS[agent], resume=Messages.RESUME_TAG if resume else ""
+        )
+    )
     data = json.loads(run(cmd, workdir))
     cost = data.get("total_cost_usd", 0)
     COSTS[agent] = COSTS.get(agent, 0) + cost
@@ -176,9 +206,12 @@ def details(summary, text):
 
 
 def run_shift(repo, work):
-    git = lambda *a: run(["git", *a], work)
-    base = json.loads(run(["gh", "repo", "view", repo, "--json", "defaultBranchRef"], "/")
-                      )["defaultBranchRef"]["name"]
+    def git(*a):
+        return run(["git", *a], work)
+
+    base = json.loads(run(["gh", "repo", "view", repo, "--json", "defaultBranchRef"], "/"))[
+        "defaultBranchRef"
+    ]["name"]
     log.info(Messages.CLONING.format(repo=repo, base=base, work=work))
     run(["gh", "repo", "clone", repo, work, "--", "--quiet"], "/")
     base_sha = git("rev-parse", "HEAD").strip()
@@ -191,8 +224,7 @@ def run_shift(repo, work):
     log.debug(Messages.ISSUES.format(issues=issues))
 
     # 2. Coordinator: pick tonight's task
-    choice, coord_sid = claude(work, "coordinator",
-                               Prompts.COORDINATOR_PICK.format(issues=issues))
+    choice, coord_sid = claude(work, "coordinator", Prompts.COORDINATOR_PICK.format(issues=issues))
     task = extract_json(choice)
     task_json = json.dumps(task, ensure_ascii=False)
     branch = f"nightshift/issue-{'-'.join(map(str, task['issues']))}"
@@ -208,48 +240,89 @@ def run_shift(repo, work):
     # 5. Reviewer <-> Implementer loop. The Reviewer always starts from a fresh context.
     history = []  # (round, approved, report)
     for rnd in range(MAX_ROUNDS + 1):
-        text, _ = claude(work, "reviewer",
-                         Prompts.REVIEWER.format(base=base, task=task_json))
+        text, _ = claude(work, "reviewer", Prompts.REVIEWER.format(base=base, task=task_json))
         review = extract_json(text)
         review.setdefault("comentarios", [])
         history.append((rnd, review["aprobado"], review["informe"]))
-        log.info(Messages.REVIEW.format(
-            rnd=rnd, verdict=Messages.APPROVED if review["aprobado"] else Messages.REJECTED,
-            n=len(review["comentarios"])))
+        log.info(
+            Messages.REVIEW.format(
+                rnd=rnd,
+                verdict=Messages.APPROVED if review["aprobado"] else Messages.REJECTED,
+                n=len(review["comentarios"]),
+            )
+        )
         if review["aprobado"] or rnd == MAX_ROUNDS:
             break
-        notes = "\n".join(Prompts.FIX_NOTE.format(path=c["path"], line=c["line"], body=c["body"])
-                          for c in review["comentarios"])
-        _, impl_sid = claude(work, "implementer",
-                             Prompts.IMPLEMENTER_FIX.format(report=review["informe"], notes=notes),
-                             resume=impl_sid)
+        notes = "\n".join(
+            Prompts.FIX_NOTE.format(path=c["path"], line=c["line"], body=c["body"])
+            for c in review["comentarios"]
+        )
+        _, impl_sid = claude(
+            work,
+            "implementer",
+            Prompts.IMPLEMENTER_FIX.format(report=review["informe"], notes=notes),
+            resume=impl_sid,
+        )
 
     # 6. Coordinator writes the PR; the script opens it (draft if not approved). Never merged.
     approved = review["aprobado"]
-    status = (Prompts.STATUS_APPROVED if approved else
-              Prompts.STATUS_REJECTED.format(max_rounds=MAX_ROUNDS))
-    text, _ = claude(work, "coordinator",
-                     Prompts.COORDINATOR_PR.format(status=status, branch=branch, base=base,
-                                                   report=review["informe"]),
-                     resume=coord_sid)
+    status = (
+        Prompts.STATUS_APPROVED
+        if approved
+        else Prompts.STATUS_REJECTED.format(max_rounds=MAX_ROUNDS)
+    )
+    text, _ = claude(
+        work,
+        "coordinator",
+        Prompts.COORDINATOR_PR.format(
+            status=status, branch=branch, base=base, report=review["informe"]
+        ),
+        resume=coord_sid,
+    )
     pr = extract_json(text)
 
     closes = "\n".join(PRText.CLOSES.format(n=n) for n in task["issues"])
     rounds = "\n\n".join(
-        PRText.ROUND.format(r=r, report=rep,
-                            verdict=PRText.ROUND_APPROVED if ok else PRText.ROUND_REJECTED)
-        for r, ok, rep in history)
+        PRText.ROUND.format(
+            r=r, report=rep, verdict=PRText.ROUND_APPROVED if ok else PRText.ROUND_REJECTED
+        )
+        for r, ok, rep in history
+    )
     costs = " · ".join(f"{a} {c:.2f}" for a, c in COSTS.items())
     banner = "" if approved else PRText.DRAFT_BANNER.format(max_rounds=MAX_ROUNDS)
-    body = "\n\n".join(filter(None, [
-        banner, pr["cuerpo"], closes,
-        details(PRText.REVIEW_SUMMARY.format(rounds=len(history), fixes=len(history) - 1), rounds),
-        details(PRText.PLAN_SUMMARY, plan),
-        PRText.FOOTER.format(total=sum(COSTS.values()), costs=costs)]))
+    body = "\n\n".join(
+        filter(
+            None,
+            [
+                banner,
+                pr["cuerpo"],
+                closes,
+                details(
+                    PRText.REVIEW_SUMMARY.format(rounds=len(history), fixes=len(history) - 1),
+                    rounds,
+                ),
+                details(PRText.PLAN_SUMMARY, plan),
+                PRText.FOOTER.format(total=sum(COSTS.values()), costs=costs),
+            ],
+        )
+    )
 
     git("push", "-u", "origin", branch)
-    cmd = ["gh", "pr", "create", "-R", repo, "--base", base, "--head", branch,
-           "--title", pr["titulo"], "--body", body]
+    cmd = [
+        "gh",
+        "pr",
+        "create",
+        "-R",
+        repo,
+        "--base",
+        base,
+        "--head",
+        branch,
+        "--title",
+        pr["titulo"],
+        "--body",
+        body,
+    ]
     url = run(cmd + ([] if approved else ["--draft"]), work).strip()
     log.info(Messages.PR_OPENED.format(draft="" if approved else Messages.DRAFT_TAG, url=url))
     if review["comentarios"]:
@@ -270,25 +343,36 @@ def post_review(repo, url, head_sha, review):
     If GitHub rejects a line (outside the diff), post them as a plain PR comment instead.
     """
     number = url.rstrip("/").rsplit("/", 1)[-1]
-    comments = [{"path": c["path"], "line": int(c["line"]), "side": "RIGHT", "body": c["body"]}
-                for c in review["comentarios"]]
-    payload = {"commit_id": head_sha, "event": "COMMENT", "comments": comments,
-               "body": PRText.REVIEW_BODY.format(report=review["informe"])}
-    out = subprocess.run(["gh", "api", f"repos/{repo}/pulls/{number}/reviews", "--input", "-"],
-                         input=json.dumps(payload), capture_output=True, text=True)
+    comments = [
+        {"path": c["path"], "line": int(c["line"]), "side": "RIGHT", "body": c["body"]}
+        for c in review["comentarios"]
+    ]
+    payload = {
+        "commit_id": head_sha,
+        "event": "COMMENT",
+        "comments": comments,
+        "body": PRText.REVIEW_BODY.format(report=review["informe"]),
+    }
+    out = subprocess.run(
+        ["gh", "api", f"repos/{repo}/pulls/{number}/reviews", "--input", "-"],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+    )
     if out.returncode == 0:
         return log.info(Messages.REVIEW_POSTED.format(n=len(comments)))
     log.warning(Messages.REVIEW_FALLBACK.format(error=out.stderr.strip()[:200]))
-    notes = "\n".join(PRText.REVIEW_NOTE.format(path=c["path"], line=c["line"], body=c["body"])
-                      for c in comments)
-    run(["gh", "pr", "comment", url, "-R", repo, "--body",
-         f"{payload['body']}\n\n{notes}"], "/")
+    notes = "\n".join(
+        PRText.REVIEW_NOTE.format(path=c["path"], line=c["line"], body=c["body"]) for c in comments
+    )
+    run(["gh", "pr", "comment", url, "-R", repo, "--body", f"{payload['body']}\n\n{notes}"], "/")
 
 
 def check_pr_open(repo, url):
     """Ensure the PR is still open with auto-merge off; disable auto-merge if someone enabled it."""
-    info = json.loads(run(["gh", "pr", "view", url, "-R", repo, "--json",
-                           "state,autoMergeRequest"], "/"))
+    info = json.loads(
+        run(["gh", "pr", "view", url, "-R", repo, "--json", "state,autoMergeRequest"], "/")
+    )
     if info["state"] != "OPEN":
         sys.exit(Messages.PR_NOT_OPEN.format(url=url, state=info["state"]))
     if info["autoMergeRequest"]:
