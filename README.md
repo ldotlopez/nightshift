@@ -94,7 +94,7 @@ Logs go to stderr as `[YYYY-MM-DD HH:MM:SS] …`, at INFO level by default and D
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - `ci.yml`: on every PR and push to `main` runs ruff (lint + format check, via pre-commit), checks syntax, validates the compose file, builds the image and smoke-tests it.
-- `release.yml`: pushing a `v*` tag publishes `ghcr.io/ldotlopez/nightshift:<version>` and `:latest`, then creates the GitHub release.
+- `release.yml`: pushing a `v*` tag publishes `ghcr.io/ldotlopez/nightshift:<version>` and `:latest`, then creates the GitHub release. Every push to `main` publishes `:sha-<short sha>` and `:edge` (tip of `main`, unreleased).
 
 ```bash
 git tag v0.1.0 && git push origin v0.1.0

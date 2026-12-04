@@ -36,7 +36,7 @@ docker build -t nightshift:dev .
 ## Workflow
 
 - Work on a branch, open a PR against `main`; CI (`test` job) must pass. Use Conventional Commits.
-- Releases: pushing a `v*` tag publishes the image to `ghcr.io/ldotlopez/nightshift` (version and `latest`) and creates the GitHub release.
+- Releases: pushing a `v*` tag publishes the image to `ghcr.io/ldotlopez/nightshift` (version and `latest`) and creates the GitHub release. Every push to `main` publishes `sha-<short sha>` and `edge`.
 
 ## Language
 

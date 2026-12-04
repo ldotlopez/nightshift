@@ -28,4 +28,4 @@ PRs opened by Night Shift itself (`nightshift/issue-*` branches) follow the same
 
 ## Releases
 
-Maintainers tag `main` with `vX.Y.Z`; the release workflow publishes the image to GHCR and creates the GitHub release.
+Maintainers tag `main` with `vX.Y.Z`; the release workflow publishes the image to GHCR and creates the GitHub release. Each push to `main` also publishes `:sha-<short sha>` and `:edge` images.
