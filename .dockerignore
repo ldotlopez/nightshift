@@ -1,4 +1,5 @@
 .env
+tokens/
 .git
 .github
 *.md

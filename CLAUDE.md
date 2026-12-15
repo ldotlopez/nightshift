@@ -12,7 +12,7 @@ Proof of concept of an overnight multi-agent shift with Claude Code over the ope
 
 - Logging via stdlib `logging` to stderr (`[YYYY-MM-DD HH:MM:SS] msg`, INFO; `-v` for DEBUG). stdout carries only the final PR URL. No log files: compose uses the `journald` driver.
 - Fixed strings live in `Prompts`, `PRText` and `Messages` at the top of `nightshift.py`.
-- Deliberately simple: one project per run, no config file; the repo is the only argument.
+- Deliberately simple: one project per run, no config file. The repo and its GitHub token travel together on the command line (`owner/repo --gh-token-file FILE`, fallback `$GH_TOKEN_FILE` then `$GH_TOKEN`), so one install and one `.env` (Claude token, PUID/PGID) serve many repos. `load_gh_token()` exports `GH_TOKEN` and sets git's credential helper via `GIT_CONFIG_*` env vars (no `~/.gitconfig` writes); the token value is never logged.
 - Docs, comments and logs are in English. Agent prompts and PR text are in Spanish on purpose (the human reviewer's language), and so are the JSON keys the agents return (`aprobado`, `informe`, `comentarios`, `titulo`, `cuerpo`).
 - At most 2 Reviewer → Implementer fix rounds. If still not approved, the PR is opened as a draft.
 - The Reviewer returns `comentarios` anchored to diff lines; the last round's are posted as a COMMENT review (fallback: plain comment if the API returns 422). They are also passed to the Implementer on each fix round.

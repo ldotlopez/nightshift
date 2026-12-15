@@ -1,5 +1,5 @@
 # One-shot run (not a long-running service):
-#   docker compose run --rm nightshift owner/repo
+#   docker compose run --rm nightshift owner/repo --gh-token-file /tokens/<repo>
 services:
   nightshift:
     # Published image; `docker compose build` builds it locally instead
@@ -19,7 +19,10 @@ services:
     pids_limit: 512
     mem_limit: 4g
     cpus: 2
-    # Nothing from the host is mounted: everything lives and dies in the container
+    # Only the GitHub token files are mounted (read-only, one file per repo);
+    # everything else lives and dies in the container
+    volumes:
+      - ./tokens:/tokens:ro
     restart: "no"
     # Logs go to the host journal: journalctl -t nightshift
     logging:

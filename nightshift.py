@@ -4,10 +4,12 @@
 
 Reader -> Coordinator -> Architect -> Implementer <-> Reviewer (max. 2 fix rounds) -> PR
 
-Usage:  nightshift.py owner/repo [--keep] [-v]
-Cron:   0 2 * * *  /usr/bin/python3 /path/nightshift.py owner/repo 2>&1 | logger -t nightshift
+Usage:  nightshift.py owner/repo [--gh-token-file FILE] [--check] [--keep] [-v]
+Cron:   0 2 * * *  /usr/bin/python3 /path/nightshift.py owner/repo \
+            --gh-token-file ~/.config/nightshift/repo.token 2>&1 | logger -t nightshift
 Logs go to stderr; stdout only gets the PR URL (nothing if no PR was opened).
-Needs:  `claude`, `gh` (authenticated) and `git` in PATH.
+Needs:  `claude`, `gh` and `git` in PATH, and a GitHub token for that repo: a file passed
+        with --gh-token-file (or $GH_TOKEN_FILE), or $GH_TOKEN.
 
 Works on a fresh clone inside a temporary directory that is removed at the end.
 PRs are never merged: final review and merge are always human.
@@ -18,6 +20,7 @@ Agent prompts and PR text are intentionally in Spanish (the reviewer's language)
 import argparse
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -113,6 +116,10 @@ class Messages:
     CLI_KEEP = "keep the temporary directory"
     CLI_VERBOSE = "debug logging (e.g. the issue list)"
     CLI_CHECK = "only run the preflight checks (no AI, no tokens spent)"
+    CLI_TOKEN_FILE = (
+        "file with the GitHub token for this repo (default: $GH_TOKEN_FILE; "
+        "falls back to $GH_TOKEN)"
+    )
     START = "Start — {repo}"  # CI smoke test greps this exact text
     DONE = "Done."
     KEEPING = "Keeping {tmp}"
@@ -125,6 +132,12 @@ class Messages:
     PREFLIGHT_OK = "✓ {name}"
     PREFLIGHT_FAILED = "✗ Preflight failed: {name}\n{stderr}"
     PREFLIGHT_DONE = "Preflight OK, nothing else to do (--check)."
+    TOKEN_FROM_FILE = "file {path}"
+    TOKEN_FROM_ENV = "$GH_TOKEN"
+    TOKEN_MISSING = "no token: pass --gh-token-file FILE (or set GH_TOKEN_FILE or GH_TOKEN)"
+    TOKEN_EMPTY = "{path} is empty"
+    TOKEN_PERMS = "⚠ {path} is readable by other users (mode {mode:o}); chmod 600 it"
+    CHECK_TOKEN = "GitHub token ({source})"
     CHECK_CLAUDE = "claude CLI available"
     CHECK_REPO = "repo readable"
     CHECK_ISSUES = "issues readable"
@@ -214,11 +227,60 @@ def details(summary, text):
     return PRText.DETAILS.format(summary=summary, text=text)
 
 
-def preflight(repo, work):
+def load_gh_token(token_file):
+    """Make the repo's GitHub token available to gh and git. Returns where it came from.
+
+    The token goes to $GH_TOKEN of this process (inherited by gh, git and the agents) and
+    git uses gh as credential helper through GIT_CONFIG_* env vars: no file is written.
+    """
+    if token_file:
+        try:
+            token = open(token_file, encoding="utf-8").read().strip()
+            mode = os.stat(token_file).st_mode & 0o777
+        except OSError as e:
+            sys.exit(
+                Messages.PREFLIGHT_FAILED.format(
+                    name=Messages.CHECK_TOKEN.format(source=token_file),
+                    stderr=f"{token_file}: {e.strerror}",
+                )
+            )
+        if not token:
+            sys.exit(
+                Messages.PREFLIGHT_FAILED.format(
+                    name=Messages.CHECK_TOKEN.format(source=token_file),
+                    stderr=Messages.TOKEN_EMPTY.format(path=token_file),
+                )
+            )
+        if mode & 0o077:
+            log.warning(Messages.TOKEN_PERMS.format(path=token_file, mode=mode))
+        os.environ["GH_TOKEN"] = token
+        source = Messages.TOKEN_FROM_FILE.format(path=token_file)
+    elif os.environ.get("GH_TOKEN"):
+        source = Messages.TOKEN_FROM_ENV
+    else:
+        sys.exit(
+            Messages.PREFLIGHT_FAILED.format(
+                name=Messages.CHECK_TOKEN.format(source="?"), stderr=Messages.TOKEN_MISSING
+            )
+        )
+
+    # Equivalent to `gh auth setup-git`, scoped to this process instead of ~/.gitconfig
+    n = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
+    for i, value in enumerate(["", "!gh auth git-credential"], start=n):
+        os.environ[f"GIT_CONFIG_KEY_{i}"] = "credential.https://github.com.helper"
+        os.environ[f"GIT_CONFIG_VALUE_{i}"] = value
+    os.environ["GIT_CONFIG_COUNT"] = str(n + 2)
+
+    log.info(Messages.PREFLIGHT_OK.format(name=Messages.CHECK_TOKEN.format(source=source)))
+    return source
+
+
+def preflight(repo, work, token_file=None):
     """Check every non-AI prerequisite before spending tokens. Returns the base branch.
 
-    Clones the repo into work. Aborts with a clear message on the first failure.
-    Issue and PR write access cannot be tested without side effects; push access can.
+    Loads the GitHub token, clones the repo into work. Aborts with a clear message on the
+    first failure. Issue and PR write access cannot be tested without side effects; push
+    access can.
     """
 
     def check(name, cmd, cwd="/"):
@@ -231,6 +293,7 @@ def preflight(repo, work):
         log.info(Messages.PREFLIGHT_OK.format(name=name))
         return out.stdout
 
+    load_gh_token(token_file)
     check(Messages.CHECK_CLAUDE, ["claude", "--version"])
     repo_info = check(
         Messages.CHECK_REPO, ["gh", "repo", "view", repo, "--json", "defaultBranchRef"]
@@ -244,12 +307,12 @@ def preflight(repo, work):
     return base
 
 
-def run_shift(repo, work, check_only=False):
+def run_shift(repo, work, check_only=False, token_file=None):
     def git(*a):
         return run(["git", *a], work)
 
     log.info(Messages.PREFLIGHT.format(repo=repo))
-    base = preflight(repo, work)
+    base = preflight(repo, work, token_file)
     if check_only:
         log.info(Messages.PREFLIGHT_DONE)
         return None
@@ -426,6 +489,12 @@ def main():
     ap.add_argument("--keep", action="store_true", help=Messages.CLI_KEEP)
     ap.add_argument("-v", "--verbose", action="store_true", help=Messages.CLI_VERBOSE)
     ap.add_argument("--check", action="store_true", help=Messages.CLI_CHECK)
+    ap.add_argument(
+        "--gh-token-file",
+        metavar="FILE",
+        default=os.environ.get("GH_TOKEN_FILE"),
+        help=Messages.CLI_TOKEN_FILE,
+    )
     args = ap.parse_args()
     setup_logging(args.verbose)
 
@@ -434,7 +503,9 @@ def main():
     ok = False
     try:
         log.info(Messages.START.format(repo=args.repo))
-        url = run_shift(args.repo, f"{tmp}/repo", check_only=args.check)
+        url = run_shift(
+            args.repo, f"{tmp}/repo", check_only=args.check, token_file=args.gh_token_file
+        )
         ok = True
         log.info(Messages.DONE)
         if url:

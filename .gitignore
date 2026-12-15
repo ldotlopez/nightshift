@@ -1,3 +1,4 @@
 .env
+tokens/
 secrets.md
 __pycache__/

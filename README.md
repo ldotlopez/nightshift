@@ -6,7 +6,7 @@
 
 An overnight multi-agent shift with Claude Code: every night it picks an open issue from a GitHub repo, implements it, reviews it and opens a pull request for you to review in the morning.
 
-Proof of concept: one Python script, no configuration beyond the target repo and two tokens.
+Proof of concept: one Python script, no configuration beyond the target repo and two tokens. One installation serves many repos: each run gets a repo and the token file for it.
 
 ## How it works
 
@@ -50,39 +50,46 @@ The Reader passes the Coordinator a compact list (number, title, labels, depende
 ```bash
 mkdir -p /opt/stacks/nightshift && cd /opt/stacks/nightshift
 # copy compose.yaml and .env.example here
-cp .env.example .env && chmod 600 .env   # fill in tokens and PUID/PGID
+cp .env.example .env && chmod 600 .env   # Claude token and PUID/PGID
+install -d -m 700 tokens                 # one GitHub token file per repo, see below
 docker compose pull                      # or: docker compose build
-docker compose run --rm nightshift owner/repo --check   # preflight only, no tokens spent
-docker compose run --rm nightshift owner/repo
+docker compose run --rm nightshift owner/repo --gh-token-file /tokens/repo --check   # preflight only
+docker compose run --rm nightshift owner/repo --gh-token-file /tokens/repo
 ```
 
-Host crontab:
+`./tokens` is mounted read-only at `/tokens`. Each file holds one fine-grained token (see [GitHub token](#github-token)) and must be readable by `PUID`, e.g. `chown -R $PUID:$PGID tokens && chmod 600 tokens/*`. The run warns if a token file is readable by other users.
+
+Host crontab, one line per repo, each with its own token:
 
 ```cron
-0 2 * * * cd /opt/stacks/nightshift && docker compose run --rm nightshift owner/repo
+0 2 * * * cd /opt/stacks/nightshift && docker compose run --rm nightshift ldotlopez/nightshift --gh-token-file /tokens/nightshift
+0 3 * * * cd /opt/stacks/nightshift && docker compose run --rm nightshift ldotlopez/foghike    --gh-token-file /tokens/foghike
 ```
+
+Stagger the hours: all runs share the same Claude subscription limits.
 
 Logs go to the host journal through the `journald` logging driver (`journalctl -t nightshift`), and stdout only contains the PR URL. This requires systemd-journald on the host; without it `docker compose run` fails, so remove the `logging:` block from `compose.yaml` there.
 
-The container mounts nothing from the host and runs as a non-root user (`user:` set from `PUID`/`PGID`), with all capabilities dropped, `no-new-privileges` and memory/CPU/PID limits.
+The container only mounts `./tokens` (read-only) and runs as a non-root user (`user:` set from `PUID`/`PGID`), with all capabilities dropped, `no-new-privileges` and memory/CPU/PID limits.
 
 ### Environment (`.env`)
 
 | Variable | Description |
 |---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | Subscription token printed by `claude setup-token` (or set `ANTHROPIC_API_KEY` instead). See [Claude token](#claude-token). |
-| `GH_TOKEN` | Fine-grained token scoped to the target repo: Contents and Pull requests *Read and write*, Issues *Read-only*. See [GitHub token](#github-token). |
 | `PUID` / `PGID` | UID/GID the container runs as (never 0). Default `1000` |
 
 #### GitHub token
+
+One token per repo, stored in its own file and passed with `--gh-token-file` (or `GH_TOKEN_FILE`). `GH_TOKEN` in the environment still works as a fallback, but then the token is no longer tied to the repo on the same command line.
 
 1. Open https://github.com/settings/personal-access-tokens/new (Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token).
 2. **Token name**: e.g. `nightshift-<repo>`. **Expiration**: as short as practical (e.g. 90 days). When the token expires the nightly run stops at the preflight and you only see it in the logs, so set a calendar reminder to renew it.
 3. **Resource owner**: the user or organization that owns the target repo. Some organizations require approval for fine-grained tokens.
 4. **Repository access**: *Only select repositories* → the target repo only.
 5. **Repository permissions**: Contents *Read and write*, Pull requests *Read and write*, Issues *Read-only*. Metadata *Read-only* is added automatically. Only if tasks may edit `.github/workflows/`, also add Workflows *Read and write*. Nothing else.
-6. Generate the token, then copy the `github_pat_…` value into `GH_TOKEN=` in `.env`.
-7. Validate it: `docker compose run --rm nightshift owner/repo --check`. It verifies read and push access; pull request write access cannot be checked without side effects, so double-check it.
+6. Generate the token and save the `github_pat_…` value in its own file, e.g. `tokens/<repo>`, with `chmod 600`.
+7. Validate it: `docker compose run --rm nightshift owner/repo --gh-token-file /tokens/<repo> --check`. It verifies read and push access; pull request write access cannot be checked without side effects, so double-check it.
 
 This token can never approve its own PRs, but without protection on the base branch it could merge them. If you add the base-branch ruleset that requires an approving review, it cannot merge on its own either; see [PRs are never merged automatically](#prs-are-never-merged-automatically).
 
@@ -92,21 +99,21 @@ This token can never approve its own PRs, but without protection on the base bra
 2. Follow the browser login, then copy the printed token into `CLAUDE_CODE_OAUTH_TOKEN=`.
 3. Alternative: leave it empty and set `ANTHROPIC_API_KEY` with a key from https://console.anthropic.com/settings/keys. That usage is billed per API use.
 
-Keep `.env` at `chmod 600` and never commit it.
+Keep `.env` and the token files at `chmod 600` and never commit them.
 
 ## Running without Docker
 
-Requires Python ≥ 3.11, `claude`, `gh` (authenticated) and `git`. **Only under an isolated user**: agents run with `--dangerously-skip-permissions`.
+Requires Python ≥ 3.11, `claude`, `gh` and `git`. **Only under an isolated user**: agents run with `--dangerously-skip-permissions`.
 
 ```bash
-python3 nightshift.py owner/repo --check  # preflight only
-python3 nightshift.py owner/repo          # --keep preserves the temporary directory, -v enables debug logging
+python3 nightshift.py owner/repo --gh-token-file ~/.config/nightshift/repo --check  # preflight only
+python3 nightshift.py owner/repo --gh-token-file ~/.config/nightshift/repo          # --keep, -v
 ```
 
 Cron without a log file (or let cron mail the output with `MAILTO`):
 
 ```cron
-0 2 * * * python3 /path/nightshift.py owner/repo 2>&1 | logger -t nightshift
+0 2 * * * python3 /path/nightshift.py owner/repo --gh-token-file ~/.config/nightshift/repo 2>&1 | logger -t nightshift
 ```
 
 ## Logs
