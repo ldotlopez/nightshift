@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim
+FROM node:26-bookworm-slim
 
 LABEL org.opencontainers.image.source="https://github.com/ldotlopez/nightshift" \
       org.opencontainers.image.description="Night Shift: overnight multi-agent run with Claude Code" \
